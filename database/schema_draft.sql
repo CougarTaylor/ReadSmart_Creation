@@ -1,4 +1,5 @@
 -- ReadSmart preliminary database model (Week 3 DRAFT)
+-- The schema the app uses now is backend/app/schema.sql.
 -- Planning artifact only. Real implementation is scheduled for Week 10,
 -- and this design is expected to change before then.
 --

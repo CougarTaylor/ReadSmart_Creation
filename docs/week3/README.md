@@ -1,5 +1,9 @@
 # Week 3: Architecture, Database Model, API Plan, and Technology Prototype
 
+> **Later update:** these are the Week 3 planning documents, kept as a record. The finished
+> app replaced the prototype's `/prototype/response` endpoint with the real API. See the main
+> [README](../../README.md) for how to run ReadSmart now.
+
 Proposal milestone: *"Architecture, database model, API plan, technology prototype"* (9 hours).
 
 | Time | Task | Deliverable | Status |

@@ -1,0 +1,61 @@
+# Known Limitations
+
+ReadSmart is a working prototype. These limits are known and should be stated in the final
+demonstration, as the proposal asks.
+
+## AI feedback
+
+- **The AI can be wrong.** It may miss an idea the student did explain, or count a
+  paraphrase as missing. The page says so, and the feedback is practice help, not an
+  assessment.
+- **Judgment varies slightly between runs.** The same answer can get slightly different
+  wording, or occasionally a different "try again" suggestion.
+- **It depends on OpenAI.** Without internet access or credit, feedback isn't available.
+  Demo mode can still show the workflow.
+- **Short or very long sections are harder.** Feedback works best on sections of about
+  80–200 words.
+- **English only.** The prompt, the interface, and speech-to-text (`language="en"`) assume
+  English.
+
+## Documents
+
+- **Scanned PDFs aren't supported.** Pictures of text have no text layer. ReadSmart detects
+  this and asks for pasted text instead. OCR is a stretch goal.
+- **Complex layouts may extract out of order.** Multi-column pages, sidebars, captions,
+  and footnotes in PDFs can come out mixed up. Simple single-column documents work best.
+- **Paragraph detection in PDFs is a guess.** It is based on line lengths. Now and then two
+  paragraphs are joined or one is split. Sections still end at sentence ends, with one rare
+  exception: a sentence split across a PDF page break, where the next page starts with a
+  capitalized word, can be cut at the page break.
+- **A word broken by a hyphen at a line end is rejoined.** This is right for "pol-len" but
+  turns a real hyphenated word like "well-known" into "wellknown" when it falls at a line
+  break.
+- **Older Word files (.doc), images, and slides aren't supported.** Only .pdf, .docx, and .txt.
+- **Limits:** 10 MB per file and 30,000 words per reading.
+
+## Speech
+
+- **Transcription can mishear,** especially with background noise, quiet speech, or strong
+  accents. The student sees the transcript and can fix it before submitting.
+- **Recording was tested in Chromium (Chrome and Edge).** Firefox and Safari also support
+  recording, and the code handles their audio formats, but they weren't tested. The page
+  must be opened at `localhost`, `127.0.0.1`, or over https.
+- **Recordings stop after 3 minutes.**
+
+## Accounts, privacy, and deployment
+
+- **No accounts.** Everyone using the same computer sees the same readings. This keeps
+  personal data out of the database, but it means ReadSmart isn't ready for a shared
+  classroom server.
+- **Local only.** ReadSmart runs on the developer's computer. Public deployment would need
+  accounts, https, and a hosted database.
+- **Student text goes to OpenAI.** Explanations and section text are sent to OpenAI for
+  evaluation (with `store=False`). Use test material, not real student data, without
+  permission.
+
+## Stretch goals not built
+
+- OCR for scanned PDFs (FR-ST-1)
+- Teacher or parent dashboard (FR-ST-2)
+- Multi-session analytics (FR-ST-3)
+- Public deployment

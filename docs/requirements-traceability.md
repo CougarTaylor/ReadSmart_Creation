@@ -1,0 +1,85 @@
+# Requirements Traceability
+
+This table maps each functional requirement from the initial requirements to the code that
+implements it and the test that verifies it. Test names are in `backend/tests/`. "Manual"
+means a browser check, listed at the end.
+
+Status as of the full build: all 31 functional requirements are implemented. 71 automated
+tests pass, and the AI and speech features were also verified live with the OpenAI API.
+
+## 1. Reading material input
+
+| ID | Requirement | Implemented in | Verified by |
+| --- | --- | --- | --- |
+| FR-IN-1 | Enter reading material by pasting or typing text | `routers/documents.py` `create_from_text`, `extraction.extract_from_text` | `test_paste_text_creates_a_document_with_sections`, `test_pasted_text_is_cleaned_but_words_are_kept` |
+| FR-IN-2 | Upload a PDF and extract its text | `extraction._read_pdf`, `reflow_pdf_page` | `test_upload_pdf`, `test_pdf_text_is_extracted_and_rejoined_into_paragraphs`, `test_multi_page_pdf_includes_every_page` |
+| FR-IN-3 | Upload a Word (.docx) file and extract its text | `extraction._read_docx` | `test_upload_word_document_with_a_title`, `test_word_document_paragraphs_and_tables_are_extracted` |
+| FR-IN-4 | Give the reading a title | `documents.clean_title`, `title_from_heading`, `title_from_filename` | `test_upload_word_document_with_a_title`, `test_upload_uses_the_documents_own_title_line`, `test_title_defaults_to_*` |
+| FR-IN-5 | Reject unsupported file types and list supported types | `extraction.extract_from_file`, `SUPPORTED_FILES` | `test_upload_unsupported_type_lists_supported_types`, `test_unsupported_or_broken_files_get_friendly_errors` |
+| FR-IN-6 | Clear error when a document has no usable text (scanned PDF) | `extraction._finish` | `test_upload_scanned_pdf_explains_the_problem`, `test_scanned_pdf_without_text_gets_a_clear_error` |
+| FR-IN-7 | Reject uploads over the size limit and state the limit | `documents.create_from_file` (10 MB, `READSMART_MAX_UPLOAD_MB`) | `test_upload_over_the_size_limit_is_rejected` |
+
+## 2. Sectioning and reading sessions
+
+| ID | Requirement | Implemented in | Verified by |
+| --- | --- | --- | --- |
+| FR-SE-1 | Divide text into ordered sections of manageable length | `sectioning.split_into_sections` (target 150 words) | `test_sections_stay_near_the_target_length`, `test_paste_text_creates_a_document_with_sections` |
+| FR-SE-2 | Split at paragraph or sentence boundaries, never mid-sentence | `sectioning.split_paragraphs`, `split_sentences`, `_pack` | `test_every_section_ends_at_a_sentence_boundary`, `test_paragraph_cut_by_a_page_break_is_rejoined`, `test_sentence_splitter_handles_abbreviations_quotes_and_initials` |
+| FR-SE-3 | Start a reading session for a document | `routers/sessions.py` `start_session` | `test_new_session_starts_at_the_first_section` |
+| FR-SE-4 | Display one section at a time, starting with the first | `sessions.current_section`, `app.js` `renderSection` | `test_current_section_shows_position_and_text`, manual check 1 |
+| FR-SE-5 | Show the student's position ("Section 2 of 6") | `CurrentSectionOut.total_sections`, `app.js` progress bar | `test_current_section_shows_position_and_text`, manual check 1 |
+| FR-SE-6 | Move to the next section after receiving feedback | `sessions.advance` (refuses before feedback) | `test_cannot_move_on_before_explaining_the_section`, `test_reading_every_section_to_the_end` |
+| FR-SE-7 | Tell the student when they finish the last section | `repository.advance_session`, `app.js` `showDone` | `test_reading_every_section_to_the_end`, manual check 1 |
+
+## 3. Student responses
+
+| ID | Requirement | Implemented in | Verified by |
+| --- | --- | --- | --- |
+| FR-RE-1 | Type a response explaining the section | `routers/responses.py` `submit_response`, `app.js` `submitResponse` | `test_submitting_a_response_returns_four_part_feedback` |
+| FR-RE-2 | Don't accept an empty response | `schemas.ResponseIn` validator, `app.js` check | `test_empty_response_is_rejected_without_calling_the_ai` |
+| FR-RE-3 | Record a spoken response with a microphone | `app.js` `toggleRecording` (MediaRecorder) | Manual check 2 (done live with a simulated microphone) |
+| FR-RE-4 | Convert speech to text | `routers/speech.py`, `services/speech.py` | `test_recording_is_transcribed`, `test_openai_transcriber_sends_the_audio_file`, manual check 2 |
+| FR-RE-5 | Show the transcript for review and editing before submitting | `app.js` `sendRecording` fills the text box | Manual check 2 |
+| FR-RE-6 | Fall back to typing if recording or transcription fails | Error messages in `speech.py` and `app.js` | `test_transcription_failure_offers_typing_instead`, `test_speech_unavailable_without_a_key`, `test_silence_asks_the_student_to_try_again_or_type` |
+
+## 4. AI evaluation and feedback
+
+| ID | Requirement | Implemented in | Verified by |
+| --- | --- | --- | --- |
+| FR-AI-1 | Send the section and response to an AI service | `evaluator.OpenAIEvaluator.evaluate` | `test_sends_the_section_and_response_with_structured_output`, `test_submitting_a_response_returns_four_part_feedback` |
+| FR-AI-2 | Identify important ideas the student understood | `Feedback.understood` | `ai-evaluation-results.md` (strong-summary, speech-transcript) |
+| FR-AI-3 | Identify important ideas or details the student missed | `Feedback.missed_details` | `ai-evaluation-results.md` (main-idea-only) |
+| FR-AI-4 | Identify misunderstandings and explain the correct idea simply | `Feedback.corrections` | `ai-evaluation-results.md` (misunderstanding, science-misconception) |
+| FR-AI-5 | Show feedback in four parts | `index.html` feedback cards, `app.js` `showFeedback` | `test_submitting_a_response_returns_four_part_feedback`, manual check 1 |
+| FR-AI-6 | No pass/fail grade or numerical score | No score field in `Feedback`; prompt rule | `test_feedback_model_has_no_score_field`, score check in every case of `run_ai_eval.py` |
+| FR-AI-7 | Friendly retry message if the AI is unavailable | `EvaluationError`, `502` in `responses.py` | `test_ai_failure_returns_a_friendly_error_and_saves_nothing`, `test_network_problem_becomes_a_friendly_error`, `test_setup_problems_are_named_in_the_error` |
+| FR-AI-8 | Say that AI feedback is practice help, not a grade | Disclaimer in `index.html` | Manual check 1 |
+
+## 5. Progress tracking
+
+| ID | Requirement | Implemented in | Verified by |
+| --- | --- | --- | --- |
+| FR-PR-1 | Save each response and its feedback | `repository.save_response_with_feedback` | `test_feedback_survives_a_page_refresh`, `test_spoken_responses_are_recorded_as_spoken` |
+| FR-PR-2 | Resume a session after closing the page | `reading_sessions.current_section_number`, `GET /sessions` | `test_progress_is_saved_and_a_session_can_be_resumed_later`, manual check 1 |
+| FR-PR-3 | Show basic progress (sections completed out of total) | `GET /sessions/{id}/progress`, home page list | `test_reading_every_section_to_the_end` |
+
+## Stretch goals (not built)
+
+FR-ST-1 (OCR for scanned PDFs), FR-ST-2 (teacher/parent dashboard), and FR-ST-3 (multi-session
+analytics) were left out on purpose. See [known-limitations.md](known-limitations.md).
+
+## Manual checks
+
+These were run in a real Chromium browser (desktop and phone sizes, light and dark mode)
+using an automated script. Repeat them by hand before the final demo.
+
+1. **Typed reading flow:** paste a reading, read each section, see "Section X of Y", submit
+   an empty answer (error shown), submit an answer, see four feedback cards and the
+   disclaimer, refresh the page (feedback is still there), try again, go through every
+   section, see "You finished!", and see the reading in "Your readings".
+2. **Spoken answer:** upload `samples/honeybees.pdf`, press Record, speak, press Stop, see
+   the transcript in the box with a note to check it, edit it, submit, and get feedback.
+3. **Errors:** upload `samples/error-scanned-page.pdf` and `samples/error-not-really-a.pdf`
+   and read the messages. Block the microphone and press Record: a message suggests typing.
+4. **Demo mode:** remove the key from `.env`, restart, and see the yellow demo banner and
+   no Record button.

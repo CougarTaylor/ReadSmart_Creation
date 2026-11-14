@@ -1,5 +1,9 @@
 # Week 3 – Task D: FastAPI Technology Prototype
 
+> **Later update:** this prototype was replaced by the full app. `POST /prototype/response`
+> no longer exists, and `GET /health` now returns `{"status": "ok", ...}`. The steps below
+> describe the Week 3 version.
+
 **Question this prototype answers:** Can I run a Python FastAPI server, send it a
 request, and receive a structured JSON response?
 
