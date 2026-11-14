@@ -38,8 +38,14 @@ def test_upload_pdf(client):
     assert response.status_code == 201, response.text
     document = response.json()
     assert document["source_type"] == "pdf"
-    assert document["title"] == "bee facts"  # from the file name
+    assert document["title"] == "Bee facts"  # from the file name, since the text has no title line
     assert document["original_filename"] == "bee_facts.pdf"
+
+
+def test_upload_uses_the_documents_own_title_line(client):
+    pdf = make_pdf("The Water Cycle", "Water moves from the ocean to the sky and back again in a loop that never stops.")
+    response = client.post("/documents/upload", files={"file": ("scan_0042.pdf", pdf, "application/pdf")})
+    assert response.json()["title"] == "The Water Cycle"
 
 
 def test_upload_word_document_with_a_title(client):

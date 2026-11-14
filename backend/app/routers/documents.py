@@ -46,7 +46,7 @@ def create_from_file(
         extracted = extract_from_file(filename, data)
     except ExtractionError as exc:
         raise HTTPException(400, str(exc)) from exc
-    title = clean_title(title) or title_from_filename(filename)
+    title = clean_title(title) or title_from_heading(extracted.text) or title_from_filename(filename)
     return _save(db, settings, extracted, title, original_filename=filename)
 
 
@@ -80,7 +80,9 @@ def _require(db: sqlite3.Connection, document_id: int) -> sqlite3.Row:
     return row
 
 
-def _save(db: sqlite3.Connection, settings: Settings, extracted: ExtractedText, title: str, original_filename):
+def _save(
+    db: sqlite3.Connection, settings: Settings, extracted: ExtractedText, title: str, original_filename: str | None
+):
     sections = split_into_sections(extracted.text, settings.section_target_words)
     document_id = repo.create_document(
         db,
@@ -98,15 +100,20 @@ def clean_title(title: str | None) -> str:
     return " ".join((title or "").split())[:200]
 
 
+def title_from_heading(text: str) -> str:
+    """The first line, if it looks like a title rather than a sentence."""
+    first_line = text.split("\n", 1)[0].strip()
+    if 0 < len(first_line.split()) <= 10 and not first_line.endswith((".", "!", "?")):
+        return clean_title(first_line)
+    return ""
+
+
 def title_from_filename(filename: str) -> str:
-    stem = Path(filename).stem.replace("_", " ").replace("-", " ")
-    return clean_title(stem) or "Untitled reading"
+    stem = clean_title(Path(filename).stem.replace("_", " ").replace("-", " "))
+    return stem[:1].upper() + stem[1:] if stem else "Untitled reading"
 
 
 def title_from_text(text: str) -> str:
     """Use the first line if it looks like a title, otherwise the first few words."""
-    first_line = text.split("\n", 1)[0].strip()
-    if 0 < len(first_line.split()) <= 10 and not first_line.endswith((".", "!", "?")):
-        return clean_title(first_line)
     words = text.split()
-    return clean_title(" ".join(words[:6]) + ("..." if len(words) > 6 else ""))
+    return title_from_heading(text) or clean_title(" ".join(words[:6]) + ("..." if len(words) > 6 else ""))
