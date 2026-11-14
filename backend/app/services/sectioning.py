@@ -3,7 +3,10 @@
 Rules (requirements FR-SE-1 and FR-SE-2):
 - Each section aims for about `target_words` words (150 by default), a
   comfortable amount for a student in grades 4-8 to read and then explain.
-- Sections break between paragraphs whenever possible.
+  Sections may run a little short rather than long.
+- Sections break between paragraphs whenever possible, and a heading starts
+  a new section once the current one is at least half full, so each section
+  tends to cover one topic.
 - A paragraph that is too long on its own is split between sentences.
 - A section never ends in the middle of a sentence.
 """
@@ -49,7 +52,8 @@ def split_into_sections(text: str, target_words: int = 150) -> list[Section]:
             units.extend(" ".join(chunk) for chunk in chunks)
         else:
             units.append(paragraph)
-    groups = _pack(_attach_headings(units), target_words, max_words)
+    units, heading_starts = _attach_headings(units)
+    groups = _pack(units, target_words, max_words, break_before=heading_starts)
     # Fold a very short final section into the one before it.
     if len(groups) >= 2:
         last_words = sum(count_words(u) for u in groups[-1])
@@ -122,14 +126,20 @@ def is_heading(text: str) -> bool:
     )
 
 
-def _attach_headings(units: list[str]) -> list[str]:
-    """Keep a heading together with the paragraph that follows it."""
+def _attach_headings(units: list[str]) -> tuple[list[str], set[int]]:
+    """Keep a heading together with the paragraph that follows it.
+
+    Returns the units and the positions of units that begin with a heading.
+    """
     result: list[str] = []
+    heading_starts: set[int] = set()
     pending: list[str] = []
     for unit in units:
         if is_heading(unit):
             pending.append(unit)
             continue
+        if pending:
+            heading_starts.add(len(result))
         result.append("\n\n".join(pending + [unit]))
         pending = []
     if pending:  # headings at the very end stay with the last paragraph
@@ -137,19 +147,29 @@ def _attach_headings(units: list[str]) -> list[str]:
             result[-1] = "\n\n".join([result[-1]] + pending)
         else:
             result.append("\n\n".join(pending))
-    return result
+    return result, heading_starts
 
 
-def _pack(units: list[str], target_words: int, max_words: int) -> list[list[str]]:
-    """Group units in order, keeping each group's length as close to the target as possible."""
+def _pack(units: list[str], target_words: int, max_words: int, break_before: set[int] = frozenset()) -> list[list[str]]:
+    """Group units in order so each group's length is as close to the target as possible.
+
+    Going over the target counts 1.5 times as much as falling short, so
+    sections lean slightly shorter. A unit in `break_before` (one that starts
+    with a heading) begins a new group once the current group is half full.
+    """
+
+    def distance(words: int) -> float:
+        return (words - target_words) * 1.5 if words > target_words else target_words - words
+
     groups: list[list[str]] = []
     current: list[str] = []
     current_words = 0
-    for unit in units:
+    for i, unit in enumerate(units):
         words = count_words(unit)
         if current:
-            gets_closer = abs(current_words + words - target_words) < abs(current_words - target_words)
-            if not gets_closer or current_words + words > max_words:
+            heading_break = i in break_before and current_words >= target_words / 2
+            gets_closer = distance(current_words + words) < distance(current_words)
+            if heading_break or not gets_closer or current_words + words > max_words:
                 groups.append(current)
                 current, current_words = [], 0
         current.append(unit)
