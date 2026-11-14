@@ -13,7 +13,7 @@ from typing import Protocol
 import openai
 from pydantic import BaseModel, Field, ValidationError
 
-from app.services.sectioning import split_sentences
+from app.services.sectioning import is_heading, split_sentences
 
 log = logging.getLogger("readsmart.evaluator")
 
@@ -180,6 +180,8 @@ class DemoEvaluator:
         understood: list[str] = []
         missed: list[tuple[int, str]] = []
         for paragraph in section_text.split("\n\n"):
+            if is_heading(paragraph):
+                continue
             for sentence in split_sentences(paragraph):
                 words = _keywords(sentence)
                 if not words:
