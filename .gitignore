@@ -6,3 +6,6 @@ venv/
 *.db
 *.sqlite3
 .pytest_cache/
+*.db-journal
+backend/data/
+backend/eval-report.md
