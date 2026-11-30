@@ -2,9 +2,19 @@
 -- Based on the Week 3 draft in database/schema_draft.sql.
 -- Every statement uses IF NOT EXISTS, so running it again is safe.
 
--- Reading material supplied by the user (pasted text or an uploaded file).
+-- A reader profile. Everything a reader adds or answers belongs to them.
+-- Only a display name is stored: no passwords, emails, or other personal data.
+CREATE TABLE IF NOT EXISTS users (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE COLLATE NOCASE,  -- "Maya" and "maya" count as the same name
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Reading material supplied by a reader (pasted text or an uploaded file).
+-- user_id is added by db.py for databases created before reader profiles existed.
 CREATE TABLE IF NOT EXISTS documents (
     id                INTEGER PRIMARY KEY,
+    user_id           INTEGER REFERENCES users(id) ON DELETE CASCADE,
     title             TEXT NOT NULL,
     source_type       TEXT NOT NULL CHECK (source_type IN ('text', 'pdf', 'docx', 'txt')),
     original_filename TEXT,                -- NULL for pasted text
@@ -63,3 +73,4 @@ CREATE TABLE IF NOT EXISTS feedback (
 
 CREATE INDEX IF NOT EXISTS idx_sessions_document ON reading_sessions(document_id);
 CREATE INDEX IF NOT EXISTS idx_responses_session ON responses(session_id, section_id);
+CREATE INDEX IF NOT EXISTS idx_responses_section ON responses(section_id);

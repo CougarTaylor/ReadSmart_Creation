@@ -1,10 +1,52 @@
-"""All SQL queries live here, so the routers never write SQL themselves."""
+"""All SQL queries live here, so the routers never write SQL themselves.
+
+Every reading belongs to a reader profile (documents.user_id). Functions that
+look up readings or sessions take the reader's user_id and only return that
+reader's rows, so one reader never sees another reader's work.
+"""
 
 import json
 import sqlite3
 
 from app.services.evaluator import Correction, Feedback
 from app.services.sectioning import Section
+
+# --- Reader profiles --------------------------------------------------------
+
+_USER_COLUMNS = """
+    u.id AS user_id, u.name, u.created_at,
+    (SELECT COUNT(*) FROM documents d WHERE d.user_id = u.id) AS reading_count
+"""
+
+
+def create_user(conn: sqlite3.Connection, name: str) -> int:
+    """Add a reader. Raises sqlite3.IntegrityError if the name is already taken.
+
+    The very first reader also takes over any readings saved before reader
+    profiles were added to ReadSmart, so nothing from earlier is lost.
+    """
+    with conn:
+        is_first = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
+        user_id = conn.execute("INSERT INTO users (name) VALUES (?)", (name,)).lastrowid
+        if is_first:
+            conn.execute("UPDATE documents SET user_id = ? WHERE user_id IS NULL", (user_id,))
+    return user_id
+
+
+def get_user(conn: sqlite3.Connection, user_id: int) -> sqlite3.Row | None:
+    return conn.execute(f"SELECT {_USER_COLUMNS} FROM users u WHERE u.id = ?", (user_id,)).fetchone()
+
+
+def list_users(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute(f"SELECT {_USER_COLUMNS} FROM users u ORDER BY u.name").fetchall()
+
+
+def delete_user(conn: sqlite3.Connection, user_id: int) -> bool:
+    """Delete a reader and, through ON DELETE CASCADE, all of their readings, answers, and feedback."""
+    with conn:
+        cursor = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    return cursor.rowcount > 0
+
 
 # --- Documents --------------------------------------------------------------
 
@@ -17,6 +59,7 @@ _DOCUMENT_COLUMNS = """
 def create_document(
     conn: sqlite3.Connection,
     *,
+    user_id: int,
     title: str,
     source_type: str,
     original_filename: str | None,
@@ -26,9 +69,9 @@ def create_document(
 ) -> int:
     with conn:  # one transaction: the document and all its sections, or nothing
         cursor = conn.execute(
-            "INSERT INTO documents (title, source_type, original_filename, extracted_text, word_count) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (title, source_type, original_filename, text, word_count),
+            "INSERT INTO documents (user_id, title, source_type, original_filename, extracted_text, word_count) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (user_id, title, source_type, original_filename, text, word_count),
         )
         document_id = cursor.lastrowid
         conn.executemany(
@@ -38,17 +81,21 @@ def create_document(
     return document_id
 
 
-def get_document(conn: sqlite3.Connection, document_id: int) -> sqlite3.Row | None:
-    return conn.execute(f"SELECT {_DOCUMENT_COLUMNS} FROM documents d WHERE d.id = ?", (document_id,)).fetchone()
+def get_document(conn: sqlite3.Connection, document_id: int, user_id: int) -> sqlite3.Row | None:
+    return conn.execute(
+        f"SELECT {_DOCUMENT_COLUMNS} FROM documents d WHERE d.id = ? AND d.user_id = ?", (document_id, user_id)
+    ).fetchone()
 
 
-def list_documents(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    return conn.execute(f"SELECT {_DOCUMENT_COLUMNS} FROM documents d ORDER BY d.id DESC").fetchall()
+def list_documents(conn: sqlite3.Connection, user_id: int) -> list[sqlite3.Row]:
+    return conn.execute(
+        f"SELECT {_DOCUMENT_COLUMNS} FROM documents d WHERE d.user_id = ? ORDER BY d.id DESC", (user_id,)
+    ).fetchall()
 
 
-def delete_document(conn: sqlite3.Connection, document_id: int) -> bool:
+def delete_document(conn: sqlite3.Connection, document_id: int, user_id: int) -> bool:
     with conn:
-        cursor = conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
+        cursor = conn.execute("DELETE FROM documents WHERE id = ? AND user_id = ?", (document_id, user_id))
     return cursor.rowcount > 0
 
 
@@ -76,19 +123,20 @@ def create_session(conn: sqlite3.Connection, document_id: int) -> int:
     return cursor.lastrowid
 
 
-def get_session(conn: sqlite3.Connection, session_id: int) -> dict | None:
+def get_session(conn: sqlite3.Connection, session_id: int, user_id: int) -> dict | None:
     row = conn.execute(
         f"SELECT {_SESSION_COLUMNS} FROM reading_sessions rs JOIN documents d ON d.id = rs.document_id "
-        "WHERE rs.id = ?",
-        (session_id,),
+        "WHERE rs.id = ? AND d.user_id = ?",
+        (session_id, user_id),
     ).fetchone()
     return _with_progress(row) if row else None
 
 
-def list_sessions(conn: sqlite3.Connection) -> list[dict]:
+def list_sessions(conn: sqlite3.Connection, user_id: int) -> list[dict]:
     rows = conn.execute(
         f"SELECT {_SESSION_COLUMNS} FROM reading_sessions rs JOIN documents d ON d.id = rs.document_id "
-        "ORDER BY rs.updated_at DESC, rs.id DESC"
+        "WHERE d.user_id = ? ORDER BY rs.updated_at DESC, rs.id DESC",
+        (user_id,),
     ).fetchall()
     return [_with_progress(row) for row in rows]
 
@@ -128,6 +176,11 @@ def advance_session(conn: sqlite3.Connection, session_id: int, total_sections: i
 
 # --- Responses and feedback -----------------------------------------------
 
+_ATTEMPT_COLUMNS = """
+    r.id AS response_id, r.session_id, r.section_id, r.response_text, r.input_type, r.submitted_at,
+    f.praise, f.understood, f.corrections, f.missed_details, f.next_step, f.ready_for_next
+"""
+
 
 def save_response_with_feedback(
     conn: sqlite3.Connection,
@@ -163,25 +216,67 @@ def save_response_with_feedback(
     return response_id
 
 
-def latest_response(conn: sqlite3.Connection, session_id: int, section_id: int) -> tuple[sqlite3.Row, Feedback] | None:
+def latest_response(conn: sqlite3.Connection, session_id: int, section_id: int) -> dict | None:
+    """The newest answer to one section in one session, with its feedback."""
     row = conn.execute(
-        """
-        SELECT r.id AS response_id, r.response_text, r.input_type,
-               f.praise, f.understood, f.corrections, f.missed_details, f.next_step, f.ready_for_next
+        f"""
+        SELECT {_ATTEMPT_COLUMNS}
         FROM responses r JOIN feedback f ON f.response_id = r.id
         WHERE r.session_id = ? AND r.section_id = ?
         ORDER BY r.id DESC LIMIT 1
         """,
         (session_id, section_id),
     ).fetchone()
-    if row is None:
-        return None
-    feedback = Feedback(
-        praise=row["praise"],
-        understood=json.loads(row["understood"]),
-        corrections=[Correction(**c) for c in json.loads(row["corrections"])],
-        missed_details=json.loads(row["missed_details"]),
-        next_step=row["next_step"],
-        ready_for_next=bool(row["ready_for_next"]),
+    return _attempt(row) if row else None
+
+
+def session_responses(conn: sqlite3.Connection, session_id: int) -> list[dict]:
+    """Every answer in a session with its feedback, oldest first."""
+    rows = conn.execute(
+        f"""
+        SELECT {_ATTEMPT_COLUMNS}
+        FROM responses r JOIN feedback f ON f.response_id = r.id
+        WHERE r.session_id = ?
+        ORDER BY r.id
+        """,
+        (session_id,),
+    ).fetchall()
+    return [_attempt(row) for row in rows]
+
+
+def latest_answer_per_section(conn: sqlite3.Connection, user_id: int) -> list[dict]:
+    """The reader's newest answer to every section they have answered, newest first.
+
+    Reading a document again starts a new session, but the sections are the
+    same, so a better answer the second time replaces the older one here.
+    """
+    rows = conn.execute(
+        f"""
+        SELECT {_ATTEMPT_COLUMNS},
+               s.section_number, d.id AS document_id, d.title AS document_title,
+               (SELECT COUNT(*) FROM sections s2 WHERE s2.document_id = d.id) AS total_sections
+        FROM responses r
+        JOIN feedback f ON f.response_id = r.id
+        JOIN sections s ON s.id = r.section_id
+        JOIN documents d ON d.id = s.document_id
+        WHERE d.user_id = ?
+          AND r.id = (SELECT MAX(r2.id) FROM responses r2 WHERE r2.section_id = r.section_id)
+        ORDER BY r.id DESC
+        """,
+        (user_id,),
+    ).fetchall()
+    return [_attempt(row) for row in rows]
+
+
+def _attempt(row: sqlite3.Row) -> dict:
+    """Turn a responses + feedback row into a dict, with the feedback's JSON lists decoded."""
+    attempt = dict(row)
+    attempt["feedback"] = Feedback(
+        praise=attempt.pop("praise"),
+        understood=json.loads(attempt.pop("understood")),
+        corrections=[Correction(**c) for c in json.loads(attempt.pop("corrections"))],
+        missed_details=json.loads(attempt.pop("missed_details")),
+        next_step=attempt.pop("next_step"),
+        ready_for_next=bool(attempt.pop("ready_for_next")),
     )
-    return row, feedback
+    return attempt

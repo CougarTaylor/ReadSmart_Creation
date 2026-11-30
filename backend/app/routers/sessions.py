@@ -1,11 +1,14 @@
-"""Reading sessions: start one, show the current section, move forward, and track progress."""
+"""Reading sessions: start one, show the current section, move forward, and track progress.
+
+Every endpoint works for the current reader only (the X-ReadSmart-User header).
+"""
 
 import sqlite3
 
 from fastapi import APIRouter, Depends, HTTPException
 
 from app import repository as repo
-from app.deps import get_db
+from app.deps import get_current_user, get_db
 from app.routers.responses import suggested_next
 from app.schemas import CurrentSectionOut, LatestAttempt, SessionIn, SessionOut
 
@@ -13,35 +16,35 @@ router = APIRouter(prefix="/sessions", tags=["sessions"])
 
 
 @router.post("", status_code=201, response_model=SessionOut)
-def start_session(body: SessionIn, db: sqlite3.Connection = Depends(get_db)):
+def start_session(
+    body: SessionIn, db: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(get_current_user)
+):
     """Start reading a document from its first section (FR-SE-3)."""
-    if repo.get_document(db, body.document_id) is None:
+    if repo.get_document(db, body.document_id, user["user_id"]) is None:
         raise HTTPException(404, "That reading wasn't found.")
     session_id = repo.create_session(db, body.document_id)
-    return repo.get_session(db, session_id)
+    return repo.get_session(db, session_id, user["user_id"])
 
 
 @router.get("", response_model=list[SessionOut])
-def list_sessions(db: sqlite3.Connection = Depends(get_db)):
-    """All sessions, most recently used first, so a student can pick up where they left off (FR-PR-2)."""
-    return repo.list_sessions(db)
+def list_sessions(db: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(get_current_user)):
+    """The reader's sessions, most recently used first, so they can pick up where they left off (FR-PR-2)."""
+    return repo.list_sessions(db, user["user_id"])
 
 
 @router.get("/{session_id}/current-section", response_model=CurrentSectionOut)
-def current_section(session_id: int, db: sqlite3.Connection = Depends(get_db)):
+def current_section(
+    session_id: int, db: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(get_current_user)
+):
     """The section the student should read now, plus their latest attempt at it (FR-SE-4, FR-SE-5)."""
-    session = _require(db, session_id)
+    session = require_session(db, session_id, user)
     section = repo.get_section(db, session["document_id"], session["current_section_number"])
     latest = repo.latest_response(db, session_id, section["section_id"])
     attempt = None
     if latest:
-        row, feedback = latest
         attempt = LatestAttempt(
-            response_id=row["response_id"],
-            response_text=row["response_text"],
-            input_type=row["input_type"],
-            feedback=feedback,
-            suggested_next=suggested_next(feedback, section["section_number"], session["total_sections"]),
+            **latest,
+            suggested_next=suggested_next(latest["feedback"], section["section_number"], session["total_sections"]),
         )
     return CurrentSectionOut(
         session_id=session_id,
@@ -56,26 +59,26 @@ def current_section(session_id: int, db: sqlite3.Connection = Depends(get_db)):
 
 
 @router.post("/{session_id}/advance", response_model=SessionOut)
-def advance(session_id: int, db: sqlite3.Connection = Depends(get_db)):
+def advance(session_id: int, db: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(get_current_user)):
     """Go to the next section after getting feedback, or finish after the last one (FR-SE-6, FR-SE-7)."""
-    session = _require(db, session_id)
+    session = require_session(db, session_id, user)
     if session["status"] == "completed":
         raise HTTPException(409, "You already finished this reading.")
     section = repo.get_section(db, session["document_id"], session["current_section_number"])
     if repo.latest_response(db, session_id, section["section_id"]) is None:
         raise HTTPException(409, "Explain this section in your own words before moving on.")
     repo.advance_session(db, session_id, session["total_sections"])
-    return repo.get_session(db, session_id)
+    return repo.get_session(db, session_id, user["user_id"])
 
 
 @router.get("/{session_id}/progress", response_model=SessionOut)
-def progress(session_id: int, db: sqlite3.Connection = Depends(get_db)):
+def progress(session_id: int, db: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(get_current_user)):
     """Basic progress: sections completed out of the total (FR-PR-3)."""
-    return _require(db, session_id)
+    return require_session(db, session_id, user)
 
 
-def _require(db: sqlite3.Connection, session_id: int) -> dict:
-    session = repo.get_session(db, session_id)
+def require_session(db: sqlite3.Connection, session_id: int, user: sqlite3.Row) -> dict:
+    session = repo.get_session(db, session_id, user["user_id"])
     if session is None:
         raise HTTPException(404, "That reading session wasn't found.")
     return session

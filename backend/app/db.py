@@ -25,6 +25,20 @@ def init_db(database_path: Path) -> None:
     conn = connect(database_path)
     try:
         conn.executescript(SCHEMA_PATH.read_text())
+        upgrade(conn)
         conn.commit()
     finally:
         conn.close()
+
+
+def upgrade(conn: sqlite3.Connection) -> None:
+    """Bring a database made by an older version of ReadSmart up to date.
+
+    Reader profiles added documents.user_id. Older databases get the column
+    here, with no owner for their existing readings. The first reader profile
+    created afterwards takes over those readings (see repository.create_user).
+    """
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(documents)")}
+    if "user_id" not in columns:
+        conn.execute("ALTER TABLE documents ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE CASCADE")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_documents_user ON documents(user_id)")

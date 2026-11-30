@@ -5,7 +5,7 @@ import sqlite3
 from fastapi import APIRouter, Depends, HTTPException
 
 from app import repository as repo
-from app.deps import get_db, get_evaluator
+from app.deps import get_current_user, get_db, get_evaluator
 from app.schemas import EvaluateIn, ResponseIn, ResponseOut
 from app.services.evaluator import EvaluationError, Evaluator, Feedback
 
@@ -16,10 +16,11 @@ router = APIRouter(tags=["responses"])
 def submit_response(
     body: ResponseIn,
     db: sqlite3.Connection = Depends(get_db),
+    user: sqlite3.Row = Depends(get_current_user),
     evaluator: Evaluator = Depends(get_evaluator),
 ):
     """Evaluate a response to the session's current section, then save both (FR-AI-1, FR-PR-1)."""
-    session = repo.get_session(db, body.session_id)
+    session = repo.get_session(db, body.session_id, user["user_id"])
     if session is None:
         raise HTTPException(404, "That reading session wasn't found.")
     if session["status"] == "completed":

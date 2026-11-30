@@ -8,7 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.services.evaluator import Feedback
+from app.services.evaluator import Correction, Feedback
 
 MAX_RESPONSE_CHARS = 3000
 
@@ -18,6 +18,30 @@ class HealthOut(BaseModel):
     ai_mode: Literal["openai", "demo"]
     ai_ready: bool
     speech_ready: bool
+
+
+# --- Reader profiles ------------------------------------------------------
+
+
+class UserIn(BaseModel):
+    name: str = Field(description="The reader's name or nickname, as it should appear in the app.")
+
+    @field_validator("name")
+    @classmethod
+    def _tidy_name(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("Please type a name.")
+        if len(value) > 40:
+            raise ValueError("Please use a name with 40 characters or fewer.")
+        return value
+
+
+class UserOut(BaseModel):
+    user_id: int
+    name: str
+    created_at: str
+    reading_count: int
 
 
 # --- Documents --------------------------------------------------------------
@@ -66,11 +90,17 @@ class SessionOut(BaseModel):
     completed_at: str | None
 
 
-class LatestAttempt(BaseModel):
+class Attempt(BaseModel):
+    """One answer the student gave and the feedback they got for it."""
+
     response_id: int
     response_text: str
     input_type: Literal["typed", "spoken"]
+    submitted_at: str
     feedback: Feedback
+
+
+class LatestAttempt(Attempt):
     suggested_next: Literal["next_section", "try_again", "finish"]
 
 
@@ -85,6 +115,38 @@ class CurrentSectionOut(BaseModel):
     latest_attempt: LatestAttempt | None = Field(
         description="The student's most recent response to this section, so feedback survives a page refresh."
     )
+
+
+# --- Reviewing past answers -----------------------------------------------
+
+
+class SectionHistory(BaseModel):
+    section_id: int
+    section_number: int
+    section_text: str
+    attempts: list[Attempt] = Field(description="Every answer to this section in this session, oldest first.")
+
+
+class SessionHistoryOut(BaseModel):
+    session: SessionOut
+    sections: list[SectionHistory] = Field(description="Sections the student has reached so far, in order.")
+
+
+class WorkOnItem(BaseModel):
+    """A section whose most recent feedback still has something to practice."""
+
+    document_id: int
+    document_title: str
+    session_id: int
+    section_id: int
+    section_number: int
+    total_sections: int
+    submitted_at: str
+    response_text: str
+    corrections: list[Correction]
+    missed_details: list[str]
+    next_step: str
+    ready_for_next: bool
 
 
 # --- Responses and feedback -----------------------------------------------

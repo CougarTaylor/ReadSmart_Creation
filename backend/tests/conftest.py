@@ -19,6 +19,8 @@ from app.config import Settings
 from app.main import create_app
 from app.services.evaluator import Correction, Feedback
 
+READER_HEADER = "X-ReadSmart-User"
+
 PASSAGE = """How Honeybees Work Together
 
 Honeybees live in large groups called colonies. A single colony can have more than 50,000 bees, \
@@ -84,9 +86,17 @@ def transcriber() -> FakeTranscriber:
 
 @pytest.fixture
 def client(settings, evaluator, transcriber):
+    """A test client that acts as the reader "Test Reader" unless a test says otherwise."""
     app = create_app(settings, evaluator=evaluator, transcriber=transcriber)
     with TestClient(app) as test_client:
+        reader = test_client.post("/users", json={"name": "Test Reader"}).json()
+        test_client.headers[READER_HEADER] = str(reader["user_id"])
         yield test_client
+
+
+def as_reader(user_id: int) -> dict:
+    """Headers for one request made as a different reader."""
+    return {READER_HEADER: str(user_id)}
 
 
 @pytest.fixture

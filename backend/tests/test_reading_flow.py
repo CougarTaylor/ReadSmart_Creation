@@ -111,9 +111,9 @@ def test_ai_failure_returns_a_friendly_error_and_saves_nothing(client, session, 
     assert client.get(f"/sessions/{session['session_id']}/progress").json()["responses_submitted"] == 0
 
 
-def test_ai_not_configured_returns_503(settings, session):
+def test_ai_not_configured_returns_503(client, settings, session):
     app = create_app(settings, evaluator=None, transcriber=None)
-    with TestClient(app) as unconfigured:
+    with TestClient(app, headers=client.headers) as unconfigured:
         section = current(unconfigured, session["session_id"])
         response = answer(unconfigured, session["session_id"], section["section_id"])
     assert response.status_code == 503
@@ -126,7 +126,7 @@ def test_progress_is_saved_and_a_session_can_be_resumed_later(client, settings, 
     client.post(f"/sessions/{session['session_id']}/advance")
 
     # A brand-new app using the same database file, like restarting ReadSmart.
-    with TestClient(create_app(settings, evaluator=evaluator, transcriber=None)) as restarted:
+    with TestClient(create_app(settings, evaluator=evaluator, transcriber=None), headers=client.headers) as restarted:
         sessions = restarted.get("/sessions").json()
         assert [s["session_id"] for s in sessions] == [session["session_id"]]
         assert sessions[0]["current_section_number"] == 2

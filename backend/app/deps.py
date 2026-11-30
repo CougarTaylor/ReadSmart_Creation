@@ -7,8 +7,9 @@ main.create_app) lets the tests swap in a temporary database and fake AI.
 from collections.abc import Iterator
 import sqlite3
 
-from fastapi import HTTPException, Request
+from fastapi import Depends, Header, HTTPException, Request
 
+from app import repository as repo
 from app.config import Settings
 from app.db import connect
 from app.services.evaluator import Evaluator
@@ -25,6 +26,23 @@ def get_db(request: Request) -> Iterator[sqlite3.Connection]:
         yield conn
     finally:
         conn.close()
+
+
+def get_current_user(
+    reader_id: int | None = Header(
+        default=None,
+        alias="X-ReadSmart-User",
+        description="The id of the reader using the app. The web page sends it with every request.",
+    ),
+    db: sqlite3.Connection = Depends(get_db),
+) -> sqlite3.Row:
+    """The reader profile making this request. Readers only see their own readings."""
+    if reader_id is None:
+        raise HTTPException(401, "Choose who's reading first.")
+    user = repo.get_user(db, reader_id)
+    if user is None:
+        raise HTTPException(401, "That reader wasn't found. Choose who's reading again.")
+    return user
 
 
 def get_evaluator(request: Request) -> Evaluator:
