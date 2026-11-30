@@ -21,6 +21,23 @@ never reaches a student's computer.
 
 ## One student's path through the code
 
+### 0. Picking who's reading
+
+The first screen asks **Who's reading?** (`showReaders` in `app.js`). Readers are rows in the
+`users` table (`routers/users.py`). Only a name is stored: no password, email, or other
+personal information.
+
+The page remembers the chosen reader in the browser (`localStorage`) and sends the reader's
+id in an `X-ReadSmart-User` header with every request (`api()` in `app.js`).
+`get_current_user` in `deps.py` turns that header into the reader's row, or answers `401`
+if it's missing or unknown. Every query in `repository.py` that touches readings filters by
+`documents.user_id`. That's why one reader can never see, answer, or delete another reader's
+work: asking for someone else's reading returns `404`, as if it didn't exist.
+
+Databases made before profiles existed are upgraded when the app starts (`upgrade()` in
+`db.py`), which adds the `user_id` column. The first reader created afterwards takes over the
+old readings (`repository.create_user`), so nothing is lost.
+
 ### 1. Adding a reading
 
 The student pastes text or uploads a file on the home page. `frontend/app.js` (`addReading`)
@@ -108,18 +125,35 @@ If evaluation succeeds, the response and feedback are saved together
 section has been explained (FR-SE-6). After the last section, the session is marked
 `completed` and the page shows "You finished!" (FR-SE-7).
 
+### 7. Looking back: review and things to work on
+
+Every answer and its feedback was already being saved. Two endpoints in `routers/review.py`
+turn that into something useful for remembering what to practice:
+
+- **`GET /sessions/{id}/history`** returns every section the student has reached, each with
+  all of their answers (oldest first) and the feedback for each one. The **Review answers**
+  page (`showReview` in `app.js`) shows them with the section text one click away, so a
+  student can compare their first and second tries.
+- **`GET /work-on`** looks at the newest answer to every section the reader has answered,
+  across all readings (`repository.latest_answer_per_section`). It keeps the ones whose
+  feedback still has corrections, missed details, or a "try again" suggestion. Because only
+  the newest answer counts, explaining a section again and getting everything takes it off
+  the list. The **Things to work on** page groups the items by reading, and the home page
+  shows the three newest.
+
 ## Design decisions to mention in the presentation
 
 - **Testable by design.** `create_app()` takes the settings, the evaluator, and the
   transcriber as parameters. The tests pass in a temporary database and fake AI objects, so
-  71 tests run in about 2 seconds without spending money (`backend/tests/conftest.py`).
+  88 tests run in about 4 seconds without spending money (`backend/tests/conftest.py`).
 - **Provider code is isolated.** Only `evaluator.py` and `speech.py` know about OpenAI.
   Switching providers means writing one new class with the same `evaluate` method.
 - **Demo mode.** Without a key, `DemoEvaluator` gives keyword-based feedback that is clearly
   labeled as simulated. The app can be shown even without internet access.
 - **Plain SQL.** `repository.py` uses Python's built-in `sqlite3` with `?` placeholders, which
   prevents SQL injection. All the SQL is in one file.
-- **Privacy.** No accounts or names are collected. Spoken answers are stored only as text.
+- **Privacy.** Reader profiles store only a name, and all data stays in one file on the
+  computer (`backend/data/readsmart.db`). Spoken answers are stored only as text.
   OpenAI calls use `store=False` so OpenAI doesn't keep the responses for later retrieval.
   Deleting a reading deletes everything saved with it.
 - **Safety.** AI and user text is displayed with `textContent`, never as HTML, so it can't run

@@ -44,9 +44,12 @@ demonstration, as the proposal asks.
 
 ## Accounts, privacy, and deployment
 
-- **No accounts.** Everyone using the same computer sees the same readings. This keeps
-  personal data out of the database, but it means ReadSmart isn't ready for a shared
-  classroom server.
+- **Reader profiles have no passwords.** Anyone using the computer can pick any reader's
+  name and see their answers. Profiles keep readers' work organized, not secret. A PIN
+  wouldn't add real protection either, since the database is an ordinary file on the
+  computer. This is fine for a family computer, but not for a shared classroom server.
+- **Profiles stay on one computer.** They live in `backend/data/readsmart.db`, so a student
+  can't continue on another computer. Copying that file moves everything.
 - **Local only.** ReadSmart runs on the developer's computer. Public deployment would need
   accounts, https, and a hosted database.
 - **Student text goes to OpenAI.** Explanations and section text are sent to OpenAI for

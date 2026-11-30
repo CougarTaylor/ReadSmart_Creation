@@ -8,6 +8,11 @@ each section in their own words by typing or speaking. AI compares the explanati
 the section and gives encouraging feedback in four parts: what they did well, what to fix,
 details they missed, and a next step. It never shows a grade or score.
 
+Each student picks their name on a **Who's reading?** screen, so several students can share
+one computer. ReadSmart saves each reader's progress, every answer, and every piece of
+feedback on the computer. Students can review their answers for any reading, and the
+**Things to work on** page collects the ideas their feedback said to practice.
+
 ## Quick start
 
 You need **Python 3.10 or newer**. Run these commands from the `backend/` folder.
@@ -45,9 +50,13 @@ http://127.0.0.1:8000/docs.
 
 **4. Try it**
 
-Use the sample files in [`samples/`](samples/): `honeybees.pdf`, `water-cycle.docx`, and
-`volcanoes.txt`. Two files are broken on purpose to show the error messages:
-`error-scanned-page.pdf` and `error-not-really-a.pdf`.
+Add a reader on the **Who's reading?** screen, then use the sample files in
+[`samples/`](samples/): `honeybees.pdf`, `water-cycle.docx`, and `volcanoes.txt`. Two files are
+broken on purpose to show the error messages: `error-scanned-page.pdf` and
+`error-not-really-a.pdf`.
+
+Readings saved before reader profiles were added aren't lost: the first reader you add
+takes them over.
 
 ## Running the tests
 
@@ -56,7 +65,7 @@ cd backend
 pytest
 ```
 
-All 71 tests use a temporary database and fake AI, so they are free and work offline.
+All 88 tests use a temporary database and fake AI, so they are free and work offline.
 
 To check the **real AI** on 10 representative student answers (strong, partial, wrong,
 off-topic, copied, "idk", a messy speech transcript, a prompt-injection attempt, and more):
@@ -78,7 +87,7 @@ backend/
     db.py, schema.sql    SQLite database file and tables
     repository.py        Every SQL query in one place
     schemas.py           JSON shapes for requests and responses
-    routers/             API endpoints: documents, sessions, responses, speech
+    routers/             API endpoints: users, documents, sessions, responses, review, speech
     services/
       extraction.py      Text from pasted text, PDF, Word, and .txt files
       sectioning.py      Splits text into ~150-word sections, never mid-sentence
@@ -94,21 +103,30 @@ database/                Week 3 schema draft
 
 ## API endpoints
 
+Endpoints marked with \* belong to one reader. The web page sends the reader's id in an
+`X-ReadSmart-User` header with every request. In the `/docs` page, fill in that header to
+try them.
+
 | Method and path | What it does |
 | --- | --- |
 | `GET /health` | Whether the server is running and AI and speech are ready |
-| `POST /documents` | Add pasted text (JSON: `text`, optional `title`) |
-| `POST /documents/upload` | Upload a `.pdf`, `.docx`, or `.txt` file (form field `file`, optional `title`) |
-| `GET /documents` | List readings |
-| `GET /documents/{id}` | One reading |
-| `GET /documents/{id}/sections` | The reading's sections |
-| `DELETE /documents/{id}` | Delete a reading and everything saved with it |
-| `POST /sessions` | Start reading a document (JSON: `document_id`) |
-| `GET /sessions` | All sessions, most recent first |
-| `GET /sessions/{id}/current-section` | The section to read now, plus the latest attempt and its feedback |
-| `POST /sessions/{id}/advance` | Go to the next section (only after explaining this one) |
-| `GET /sessions/{id}/progress` | Sections completed out of the total |
-| `POST /responses` | Submit an explanation. AI evaluates it and both are saved |
+| `GET /users` | Reader profiles on this computer |
+| `POST /users` | Add a reader (JSON: `name`) |
+| `DELETE /users/{id}` | Remove a reader and everything saved for them |
+| `POST /documents` \* | Add pasted text (JSON: `text`, optional `title`) |
+| `POST /documents/upload` \* | Upload a `.pdf`, `.docx`, or `.txt` file (form field `file`, optional `title`) |
+| `GET /documents` \* | List readings |
+| `GET /documents/{id}` \* | One reading |
+| `GET /documents/{id}/sections` \* | The reading's sections |
+| `DELETE /documents/{id}` \* | Delete a reading and everything saved with it |
+| `POST /sessions` \* | Start reading a document (JSON: `document_id`) |
+| `GET /sessions` \* | The reader's sessions, most recent first |
+| `GET /sessions/{id}/current-section` \* | The section to read now, plus the latest attempt and its feedback |
+| `POST /sessions/{id}/advance` \* | Go to the next section (only after explaining this one) |
+| `GET /sessions/{id}/progress` \* | Sections completed out of the total |
+| `GET /sessions/{id}/history` \* | Every section reached, with all answers and their feedback |
+| `POST /responses` \* | Submit an explanation. AI evaluates it and both are saved |
+| `GET /work-on` \* | The newest feedback for each section that still has something to practice |
 | `POST /evaluate` | Evaluate any section and response without saving (for testing prompts) |
 | `POST /speech/transcribe` | Turn a recording (form field `audio`) into text |
 
@@ -143,6 +161,7 @@ changes prices from time to time, so check its pricing page for current rates.
 | Record button is missing or the microphone is blocked | Use Chrome or Edge, open the app at `127.0.0.1` or `localhost` (browsers only allow microphones there or on https), and allow microphone access |
 | "We couldn't find any text in this PDF" | The PDF is a scanned image. Copy and paste the text instead |
 | `ModuleNotFoundError` | Activate the virtual environment and run commands from `backend/` |
+| My readings are missing | Check the name at the top right. Each reader only sees their own readings. Click **Switch reader** to pick your name |
 
 ## More documentation
 

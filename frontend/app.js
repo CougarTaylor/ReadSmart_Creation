@@ -1,22 +1,31 @@
 // ReadSmart web interface. Plain JavaScript that talks to the FastAPI backend.
 //
 // Pages (switched with the part of the URL after #):
-//   #/             home: add a reading, see saved readings
-//   #/session/12   read session 12 one section at a time
+//   #/readers        pick or add a reader profile
+//   #/               home: saved readings, things to work on, add a reading
+//   #/session/12     read session 12 one section at a time
+//   #/review/12      every answer and its feedback for session 12 (#/review/12/3 jumps to section 3)
+//   #/work-on        ideas to practice from all of the reader's feedback
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const MAX_RECORDING_SECONDS = 180;
+const READER_HEADER = "X-ReadSmart-User";
+const READER_KEY = "readsmart.readerId"; // remembered in this browser so the reader stays picked
 
 const $ = (selector, root = document) => root.querySelector(selector);
 
 const views = {
+  readers: $("#readers-view"),
   home: $("#home-view"),
   reading: $("#reading-view"),
   done: $("#done-view"),
+  review: $("#review-view"),
+  workOn: $("#work-on-view"),
 };
 
 const state = {
   health: null,
+  reader: null, // { user_id, name }
   addMode: "paste",
   sessionId: null,
   section: null,
@@ -29,14 +38,21 @@ const state = {
 // --- Talking to the backend --------------------------------------------------
 
 async function api(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (state.reader) headers[READER_HEADER] = String(state.reader.user_id);
   let response;
   try {
-    response = await fetch(path, options);
+    response = await fetch(path, { ...options, headers });
   } catch {
     throw new Error("ReadSmart can't reach its server. Check that it is still running, then try again.");
   }
   if (response.status === 204) return null;
   const body = await response.json().catch(() => null);
+  if (response.status === 401 && state.reader) {
+    // The reader profile no longer exists (for example, it was removed in another tab).
+    forgetReader();
+    location.hash = "#/readers";
+  }
   if (!response.ok) throw new Error(errorMessage(body, response.status));
   return body;
 }
@@ -95,17 +111,177 @@ function element(tag, text, className) {
   return el;
 }
 
+function link(text, href, className) {
+  const a = element("a", text, className);
+  a.href = href;
+  return a;
+}
+
 function isHeading(paragraph) {
   return paragraph.split(/\s+/).length <= 10 && !/[.!?…:;,"'”’)\]]$/.test(paragraph);
+}
+
+function renderPassage(container, text) {
+  container.replaceChildren(
+    ...text.split(/\n{2,}/).map((paragraph) => element(isHeading(paragraph) ? "h3" : "p", paragraph)),
+  );
+}
+
+function formatDate(timestamp) {
+  // The database stores UTC times like "2026-11-30 18:05:00". Show them in local time.
+  const date = new Date(`${timestamp.replace(" ", "T")}Z`);
+  return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+const AVATAR_COLORS = ["#2f6fdb", "#2e8b57", "#c2410c", "#7a4fd6", "#be185d", "#0f766e"];
+
+function avatar(name, className = "avatar") {
+  // Each reader gets the same color every time, picked from their name.
+  const code = [...name].reduce((sum, ch) => sum + ch.codePointAt(0), 0);
+  const el = element("span", name.charAt(0).toUpperCase(), className);
+  el.style.background = AVATAR_COLORS[code % AVATAR_COLORS.length];
+  el.setAttribute("aria-hidden", "true");
+  return el;
+}
+
+function plural(count, word) {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+function remember(key, value) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // Private browsing can block storage. The reader is simply asked again next time.
+  }
+}
+
+function recall(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+// --- Readers -----------------------------------------------------------------------
+
+async function loadReader() {
+  const savedId = Number(recall(READER_KEY));
+  if (!savedId) return;
+  try {
+    const readers = await api("/users");
+    const reader = readers.find((r) => r.user_id === savedId);
+    if (reader) setReader(reader);
+    else remember(READER_KEY, null);
+  } catch {
+    // The server isn't reachable; the readers page will show the error.
+  }
+}
+
+function setReader(reader) {
+  state.reader = { user_id: reader.user_id, name: reader.name };
+  remember(READER_KEY, String(reader.user_id));
+  const chip = $("#reader-chip");
+  $(".reader-chip-name", chip).textContent = reader.name;
+  $(".avatar", chip).replaceWith(avatar(reader.name));
+  chip.hidden = false;
+}
+
+function forgetReader() {
+  state.reader = null;
+  remember(READER_KEY, null);
+  $("#reader-chip").hidden = true;
+}
+
+async function showReaders() {
+  show("readers");
+  showError(views.readers, "");
+  try {
+    renderReaders(await api("/users"));
+  } catch (error) {
+    showError(views.readers, error.message);
+  }
+  if (!$("#reader-list").children.length) $("#new-reader-name").focus();
+}
+
+function renderReaders(readers) {
+  const list = $("#reader-list");
+  list.replaceChildren();
+  for (const reader of readers) {
+    const item = element("li");
+    const choose = element("button", undefined, "reader-button");
+    choose.type = "button";
+    const name = element("span", undefined, "reader-text");
+    name.append(element("strong", reader.name), element("span", plural(reader.reading_count, "reading")));
+    choose.append(avatar(reader.name, "avatar large"), name);
+    if (state.reader && state.reader.user_id === reader.user_id) {
+      choose.classList.add("current");
+      choose.setAttribute("aria-current", "true");
+    }
+    choose.addEventListener("click", () => chooseReader(reader));
+
+    const remove = element("button", "Remove", "link");
+    remove.type = "button";
+    remove.setAttribute("aria-label", `Remove ${reader.name}`);
+    remove.addEventListener("click", () => removeReader(reader));
+
+    item.append(choose, remove);
+    list.append(item);
+  }
+}
+
+function chooseReader(reader) {
+  setReader(reader);
+  if (location.hash === "#/" || location.hash === "") route();
+  else location.hash = "#/";
+}
+
+async function addReader(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const input = $("#new-reader-name");
+  const name = input.value.trim();
+  showError(form, "");
+  if (!name) {
+    showError(form, "Please type a name.");
+    input.focus();
+    return;
+  }
+  try {
+    const reader = await withBusy($("button[type=submit]", form), "Adding...", () => postJson("/users", { name }));
+    form.reset();
+    chooseReader(reader);
+  } catch (error) {
+    showError(form, error.message);
+  }
+}
+
+async function removeReader(reader) {
+  const ok = window.confirm(
+    `Remove ${reader.name}? This deletes their readings, answers, and feedback from this computer.`,
+  );
+  if (!ok) return;
+  try {
+    await api(`/users/${reader.user_id}`, { method: "DELETE" });
+    if (state.reader && state.reader.user_id === reader.user_id) forgetReader();
+    renderReaders(await api("/users"));
+  } catch (error) {
+    showError(views.readers, error.message);
+  }
 }
 
 // --- Home ----------------------------------------------------------------------------
 
 async function showHome() {
   show("home");
+  $("#home-greeting").textContent = `Hi, ${state.reader.name}!`;
   showError(views.home, "");
   try {
-    renderReadings(await api("/sessions"));
+    const [sessions, workOn] = await Promise.all([api("/sessions"), api("/work-on")]);
+    renderReadings(sessions);
+    renderWorkOnPreview(workOn);
   } catch (error) {
     showError(views.home, error.message);
   }
@@ -132,15 +308,19 @@ function renderReadings(sessions) {
           : `Section ${session.current_section_number} of ${session.total_sections}`,
       ),
     );
+    item.append(info);
+
+    if (session.responses_submitted > 0) {
+      item.append(link("Review answers", `#/review/${session.session_id}`, "text-link"));
+    }
 
     let open;
     if (finished) {
       open = element("button", "Read again", "secondary");
       open.type = "button";
-      open.addEventListener("click", () => startSession(session.document_id, open));
+      open.addEventListener("click", () => startSession(session.document_id, open, views.home));
     } else {
-      open = element("a", "Continue", "button primary");
-      open.href = `#/session/${session.session_id}`;
+      open = link("Continue", `#/session/${session.session_id}`, "button primary");
     }
 
     const remove = element("button", "Delete", "link");
@@ -148,10 +328,28 @@ function renderReadings(sessions) {
     remove.setAttribute("aria-label", `Delete ${session.document_title}`);
     remove.addEventListener("click", () => deleteReading(session));
 
-    item.append(info, open, remove);
+    item.append(open, remove);
     list.append(item);
   }
   $("#no-readings").hidden = sessions.length > 0;
+}
+
+function renderWorkOnPreview(items) {
+  const list = $("#work-on-preview");
+  list.replaceChildren();
+  for (const item of items.slice(0, 3)) {
+    const li = element("li");
+    const idea = item.corrections.length ? item.corrections[0].correct_idea : item.missed_details[0] || item.next_step;
+    li.append(
+      link(`${item.document_title}, section ${item.section_number}`, `#/review/${item.session_id}/${item.section_number}`),
+      element("span", idea),
+    );
+    list.append(li);
+  }
+  $("#work-on-none").hidden = items.length > 0;
+  const all = $("#work-on-all");
+  all.hidden = items.length === 0;
+  all.textContent = items.length > 3 ? `See all ${items.length}` : "See all";
 }
 
 async function deleteReading(session) {
@@ -165,8 +363,7 @@ async function deleteReading(session) {
   }
 }
 
-async function startSession(documentId, button) {
-  const root = button.closest("section");
+async function startSession(documentId, button, root) {
   try {
     const session = await withBusy(button, "Starting...", () => postJson("/sessions", { document_id: documentId }));
     location.hash = `#/session/${session.session_id}`;
@@ -189,17 +386,17 @@ async function addReading(event) {
   const form = event.currentTarget;
   const button = $("button[type=submit]", form);
   const title = $("#reading-title").value.trim();
-  showError(views.home, "");
+  showError(form, "");
 
   let request;
   if (state.addMode === "paste") {
     const text = $("#reading-text").value.trim();
-    if (!text) return showError(views.home, "Paste or type a reading first.");
+    if (!text) return showError(form, "Paste or type a reading first.");
     request = () => postJson("/documents", { text, title: title || null });
   } else {
     const file = $("#reading-file").files[0];
-    if (!file) return showError(views.home, "Choose a file first.");
-    if (file.size > MAX_UPLOAD_BYTES) return showError(views.home, "That file is too big. The limit is 10 MB.");
+    if (!file) return showError(form, "Choose a file first.");
+    if (file.size > MAX_UPLOAD_BYTES) return showError(form, "That file is too big. The limit is 10 MB.");
     const data = new FormData();
     data.append("file", file);
     if (title) data.append("title", title);
@@ -214,7 +411,52 @@ async function addReading(event) {
     form.reset();
     location.hash = `#/session/${session.session_id}`;
   } catch (error) {
-    showError(views.home, error.message);
+    showError(form, error.message);
+  }
+}
+
+// --- Feedback cards (used on the reading page and the review page) ---------------
+
+function buildFeedbackGrid(feedback) {
+  const grid = element("div", undefined, "feedback-grid");
+
+  const praise = card("fb-praise", "What you did well");
+  praise.append(element("p", feedback.praise));
+  praise.lastChild.dataset.field = "praise";
+  praise.append(list("understood", feedback.understood, null));
+
+  const fix = card("fb-fix", "Let's fix this");
+  fix.append(
+    list("corrections", feedback.corrections, "Nothing to fix. Nice work!", (correction) => {
+      const li = element("li", correction.correct_idea);
+      if (correction.student_said) li.append(element("span", `You said: ${correction.student_said}`, "said"));
+      return li;
+    }),
+  );
+
+  const missed = card("fb-missed", "Details you missed");
+  missed.append(list("missed", feedback.missed_details, "You didn't miss anything important."));
+
+  const next = card("fb-next", "Next step");
+  next.append(element("p", feedback.next_step));
+  next.lastChild.dataset.field = "next";
+
+  grid.append(praise, fix, missed, next);
+  return grid;
+
+  function card(className, title) {
+    const section = element("section", undefined, `fb ${className}`);
+    section.append(element("h3", title));
+    return section;
+  }
+
+  function list(field, items, emptyText, render = (item) => element("li", item)) {
+    const ul = element("ul");
+    ul.dataset.field = field;
+    ul.append(...items.map(render));
+    if (!items.length && emptyText) ul.append(element("li", emptyText, "empty"));
+    ul.hidden = !ul.children.length;
+    return ul;
   }
 }
 
@@ -232,6 +474,7 @@ async function openSession(sessionId) {
       renderSection(section);
     }
   } catch (error) {
+    if (!state.reader) return; // sent to the readers page
     history.replaceState(null, "", "#/");
     await showHome();
     showError(views.home, error.message);
@@ -244,12 +487,11 @@ function renderSection(section) {
   $("#document-title").textContent = section.document_title;
   $("#progress-label").textContent = `Section ${section.section_number} of ${section.total_sections}`;
   $("#progress-fill").style.width = `${((section.section_number - 1) / section.total_sections) * 100}%`;
+  const reviewLink = $("#reading-review-link");
+  reviewLink.href = `#/review/${section.session_id}`;
+  reviewLink.hidden = section.section_number === 1 && !section.latest_attempt;
 
-  const passage = $("#passage");
-  passage.replaceChildren();
-  for (const paragraph of section.section_text.split(/\n{2,}/)) {
-    passage.append(element(isHeading(paragraph) ? "h3" : "p", paragraph));
-  }
+  renderPassage($("#passage"), section.section_text);
 
   const textarea = $("#response-text");
   textarea.value = "";
@@ -286,6 +528,7 @@ async function submitResponse() {
       }),
     );
     showFeedback(result.feedback, result.suggested_next, true);
+    $("#reading-review-link").hidden = false;
   } catch (error) {
     showError(card, error.message); // the explanation stays in the box, so nothing is lost
   }
@@ -293,20 +536,7 @@ async function submitResponse() {
 
 function showFeedback(feedback, suggestedNext, moveFocus) {
   const box = $("#feedback");
-  $("[data-field=praise]", box).textContent = feedback.praise;
-  fillList($("[data-field=understood]", box), feedback.understood, null);
-  fillList(
-    $("[data-field=corrections]", box),
-    feedback.corrections,
-    "Nothing to fix. Nice work!",
-    (correction) => {
-      const li = element("li", correction.correct_idea);
-      if (correction.student_said) li.append(element("span", `You said: ${correction.student_said}`, "said"));
-      return li;
-    },
-  );
-  fillList($("[data-field=missed]", box), feedback.missed_details, "You didn't miss anything important.");
-  $("[data-field=next]", box).textContent = feedback.next_step;
+  $(".feedback-grid", box).replaceWith(buildFeedbackGrid(feedback));
 
   // Highlight the button that matches the suggestion. Both choices stay available.
   const next = $("#next-button");
@@ -316,12 +546,12 @@ function showFeedback(feedback, suggestedNext, moveFocus) {
     next.textContent = lastSection ? "Finish anyway" : "Move on anyway";
     next.className = "secondary";
     tryAgain.className = "primary";
-    box.querySelector(".actions").append(next, tryAgain);
+    $(".actions", box).append(next, tryAgain);
   } else {
     next.textContent = lastSection ? "Finish reading" : "Next section →";
     next.className = "primary";
     tryAgain.className = "secondary";
-    box.querySelector(".actions").append(tryAgain, next);
+    $(".actions", box).append(tryAgain, next);
   }
 
   $("#response-text").readOnly = true;
@@ -331,16 +561,9 @@ function showFeedback(feedback, suggestedNext, moveFocus) {
   showError(box, "");
   box.hidden = false;
   if (moveFocus) {
-    const heading = $("h2", box);
-    heading.focus({ preventScroll: true });
+    $("h2", box).focus({ preventScroll: true });
     box.scrollIntoView({ behavior: "smooth", block: "start" });
   }
-}
-
-function fillList(list, items, emptyText, render = (item) => element("li", item)) {
-  list.replaceChildren(...items.map(render));
-  if (!items.length && emptyText) list.append(element("li", emptyText, "empty"));
-  list.hidden = !list.children.length;
 }
 
 function hideFeedback() {
@@ -360,7 +583,9 @@ function tryAgain() {
 async function goToNextSection() {
   const button = $("#next-button");
   try {
-    const progress = await withBusy(button, "Loading...", () => api(`/sessions/${state.sessionId}/advance`, { method: "POST" }));
+    const progress = await withBusy(button, "Loading...", () =>
+      api(`/sessions/${state.sessionId}/advance`, { method: "POST" }),
+    );
     if (progress.status === "completed") {
       showDone(progress);
     } else {
@@ -376,8 +601,150 @@ function showDone(progress) {
   state.section = null;
   const count = progress.total_sections === 1 ? "the whole reading" : `all ${progress.total_sections} sections`;
   $("#done-message").textContent = `You read and explained ${count} of "${progress.document_title}". Great reading!`;
+  $("#done-review-link").href = `#/review/${progress.session_id}`;
   showError(views.done, "");
-  $("#read-again-button").onclick = (event) => startSession(progress.document_id, event.currentTarget);
+  $("#read-again-button").onclick = (event) => startSession(progress.document_id, event.currentTarget, views.done);
+}
+
+// --- Reviewing past answers ------------------------------------------------------
+
+async function showReview(sessionId, sectionNumber) {
+  const navigation = state.navigation;
+  let history;
+  try {
+    history = await api(`/sessions/${sessionId}/history`);
+  } catch (error) {
+    if (!state.reader) return;
+    show("review");
+    $("#review-title").textContent = "Review";
+    $("#review-summary").textContent = "";
+    $("#review-sections").replaceChildren();
+    $("#review-continue").hidden = true;
+    showError(views.review, error.message);
+    return;
+  }
+  if (navigation !== state.navigation) return;
+
+  show("review");
+  showError(views.review, "");
+  const { session, sections } = history;
+  $("#review-title").textContent = session.document_title;
+  const answered = sections.filter((s) => s.attempts.length).length;
+  $("#review-summary").textContent =
+    session.status === "completed"
+      ? `You finished all ${plural(session.total_sections, "section")}. Here is every answer you gave and the feedback you got.`
+      : `You're on section ${session.current_section_number} of ${session.total_sections}. You've explained ${plural(answered, "section")} so far.`;
+  const resume = $("#review-continue");
+  resume.hidden = session.status === "completed";
+  resume.href = `#/session/${session.session_id}`;
+
+  const container = $("#review-sections");
+  container.replaceChildren(...sections.map(renderReviewSection));
+
+  if (sectionNumber) {
+    const target = document.getElementById(`review-section-${sectionNumber}`);
+    if (target) {
+      $("details", target).open = true;
+      target.scrollIntoView({ block: "start" });
+      target.classList.add("highlight");
+    }
+  }
+}
+
+function renderReviewSection(section) {
+  const article = element("article", undefined, "card review-section");
+  article.id = `review-section-${section.section_number}`;
+  article.append(element("h2", `Section ${section.section_number}`));
+
+  const details = element("details");
+  details.append(element("summary", "Show the section"));
+  const passage = element("div", undefined, "passage-text");
+  renderPassage(passage, section.section_text);
+  details.append(passage);
+  article.append(details);
+
+  if (!section.attempts.length) {
+    article.append(element("p", "No answer yet.", "hint"));
+    return article;
+  }
+  section.attempts.forEach((attempt, index) => {
+    const block = element("div", undefined, "attempt");
+    const how = attempt.input_type === "spoken" ? "Spoken" : "Typed";
+    const label = section.attempts.length > 1 ? `Answer ${index + 1} of ${section.attempts.length}` : "Your answer";
+    block.append(
+      element("p", `${label} · ${how} · ${formatDate(attempt.submitted_at)}`, "attempt-meta"),
+      element("blockquote", attempt.response_text),
+      buildFeedbackGrid(attempt.feedback),
+    );
+    article.append(block);
+  });
+  return article;
+}
+
+// --- Things to work on -------------------------------------------------------------
+
+async function showWorkOn() {
+  const navigation = state.navigation;
+  let items;
+  try {
+    items = await api("/work-on");
+  } catch (error) {
+    if (!state.reader) return;
+    show("workOn");
+    showError(views.workOn, error.message);
+    return;
+  }
+  if (navigation !== state.navigation) return;
+  show("workOn");
+  showError(views.workOn, "");
+
+  // Group by reading, keeping the newest reading first.
+  const groups = new Map();
+  for (const item of items) {
+    if (!groups.has(item.document_id)) groups.set(item.document_id, []);
+    groups.get(item.document_id).push(item);
+  }
+  const container = $("#work-on-list");
+  container.replaceChildren();
+  for (const group of groups.values()) {
+    const section = element("section", undefined, "work-on-group");
+    section.append(element("h2", group[0].document_title));
+    for (const item of group.sort((a, b) => a.section_number - b.section_number)) {
+      section.append(renderWorkOnItem(item));
+    }
+    container.append(section);
+  }
+  $("#work-on-empty").hidden = items.length > 0;
+}
+
+function renderWorkOnItem(item) {
+  const card = element("article", undefined, "card work-on-item");
+  const header = element("div", undefined, "card-heading");
+  header.append(
+    element("h3", `Section ${item.section_number} of ${item.total_sections}`),
+    element("span", formatDate(item.submitted_at), "attempt-meta"),
+  );
+  card.append(header);
+
+  if (item.corrections.length) {
+    card.append(element("p", "Remember the right idea:", "work-on-label"));
+    const ul = element("ul", undefined, "fix-list");
+    for (const correction of item.corrections) {
+      const li = element("li", correction.correct_idea);
+      if (correction.student_said) li.append(element("span", `You said: ${correction.student_said}`, "said"));
+      ul.append(li);
+    }
+    card.append(ul);
+  }
+  if (item.missed_details.length) {
+    card.append(element("p", "Don't forget:", "work-on-label"));
+    const ul = element("ul", undefined, "missed-list");
+    ul.append(...item.missed_details.map((detail) => element("li", detail)));
+    card.append(ul);
+  }
+  card.append(element("p", item.next_step, "work-on-next"));
+  card.append(link("See your answer and feedback", `#/review/${item.session_id}/${item.section_number}`, "text-link"));
+  return card;
 }
 
 // --- Recording a spoken answer ---------------------------------------------------
@@ -502,12 +869,14 @@ function stopRecordingWithoutSaving() {
 async function route() {
   state.navigation += 1;
   stopRecordingWithoutSaving();
-  const match = location.hash.match(/^#\/session\/(\d+)$/);
-  if (match) {
-    await openSession(Number(match[1]));
-  } else {
-    await showHome();
-  }
+  const hash = location.hash;
+  if (hash === "#/readers" || !state.reader) return showReaders();
+  let match = hash.match(/^#\/session\/(\d+)$/);
+  if (match) return openSession(Number(match[1]));
+  match = hash.match(/^#\/review\/(\d+)(?:\/(\d+))?$/);
+  if (match) return showReview(Number(match[1]), match[2] ? Number(match[2]) : null);
+  if (hash === "#/work-on") return showWorkOn();
+  return showHome();
 }
 
 async function loadHealth() {
@@ -531,7 +900,8 @@ async function loadHealth() {
     $("#record-button").hidden = true;
     $("#response-hint").textContent = "Tell the main idea and the important details.";
   } else {
-    $("#response-hint").textContent = "Tell the main idea and the important details. You can type, or press Record and say it out loud.";
+    $("#response-hint").textContent =
+      "Tell the main idea and the important details. You can type, or press Record and say it out loud.";
   }
 }
 
@@ -539,6 +909,7 @@ function init() {
   for (const tab of document.querySelectorAll(".tabs [role=tab]")) {
     tab.addEventListener("click", () => setAddMode(tab.dataset.mode));
   }
+  $("#new-reader-form").addEventListener("submit", addReader);
   $("#new-reading-form").addEventListener("submit", addReading);
   $("#submit-button").addEventListener("click", submitResponse);
   $("#record-button").addEventListener("click", toggleRecording);
@@ -558,7 +929,7 @@ function init() {
 
   window.addEventListener("hashchange", route);
   $("#loading").hidden = false;
-  loadHealth().then(route);
+  Promise.all([loadHealth(), loadReader()]).then(route);
 }
 
 init();

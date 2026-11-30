@@ -4,8 +4,9 @@ This table maps each functional requirement from the initial requirements to the
 implements it and the test that verifies it. Test names are in `backend/tests/`. "Manual"
 means a browser check, listed at the end.
 
-Status as of the full build: all 31 functional requirements are implemented. 71 automated
-tests pass, and the AI and speech features were also verified live with the OpenAI API.
+Status: all 34 functional requirements are implemented. That's the 31 initial ones plus
+FR-PR-4 to FR-PR-6, added with reader profiles. 88 automated tests pass, and the AI and
+speech features were also verified live with the OpenAI API.
 
 ## 1. Reading material input
 
@@ -62,6 +63,9 @@ tests pass, and the AI and speech features were also verified live with the Open
 | FR-PR-1 | Save each response and its feedback | `repository.save_response_with_feedback` | `test_feedback_survives_a_page_refresh`, `test_spoken_responses_are_recorded_as_spoken` |
 | FR-PR-2 | Resume a session after closing the page | `reading_sessions.current_section_number`, `GET /sessions` | `test_progress_is_saved_and_a_session_can_be_resumed_later`, manual check 1 |
 | FR-PR-3 | Show basic progress (sections completed out of total) | `GET /sessions/{id}/progress`, home page list | `test_reading_every_section_to_the_end` |
+| FR-PR-4 | Save each reader's readings and progress under their own local profile, kept separate from other readers | `users` table, `documents.user_id`, `deps.get_current_user`, `routers/users.py`, Who's reading? page | `test_readers_only_see_their_own_readings`, `test_add_and_list_readers`, `test_removing_a_reader_removes_only_their_work`, `test_first_reader_keeps_readings_saved_before_profiles_existed`, manual check 5 |
+| FR-PR-5 | Let the reader review every answer they gave and the feedback for it | `GET /sessions/{id}/history`, Review answers page | `test_history_shows_every_answer_and_its_feedback_in_order`, `test_history_grows_as_the_student_moves_on`, manual check 5 |
+| FR-PR-6 | Show a list of things to work on, drawn from the latest feedback on each section | `GET /work-on`, Things to work on page and home card | `test_work_on_lists_what_to_practice`, `test_a_better_answer_takes_the_section_off_the_list`, `test_reading_again_and_answering_well_also_clears_it`, manual check 5 |
 
 ## Stretch goals (not built)
 
@@ -83,3 +87,7 @@ using an automated script. Repeat them by hand before the final demo.
    and read the messages. Block the microphone and press Record: a message suggests typing.
 4. **Demo mode:** remove the key from `.env`, restart, and see the yellow demo banner and
    no Record button.
+5. **Readers and review:** add two readers. As the first, answer a section twice and move on,
+   then open **Review answers** (both answers and their feedback show) and **Things to work
+   on**. Switch to the second reader: their readings list is empty. Refresh the page: the
+   chosen reader is remembered. Remove the second reader.
