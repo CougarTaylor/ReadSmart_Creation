@@ -166,6 +166,7 @@ changes prices from time to time, so check its pricing page for current rates.
 ## More documentation
 
 - [How ReadSmart works](docs/how-it-works.md): a walkthrough of the code, for explaining the project
+- [Final Requirements Specification](docs/ReadSmart_Final_Requirements_Specification.docx) (Word): the CSE 499 requirements document
 - [Requirements traceability](docs/requirements-traceability.md): each functional requirement, where it is implemented, and how it is tested
 - [Known limitations](docs/known-limitations.md): what ReadSmart can't do yet, and stretch goals
 - [AI evaluation results](docs/ai-evaluation-results.md)

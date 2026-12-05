@@ -1,12 +1,14 @@
 # Requirements Traceability
 
-This table maps each functional requirement from the initial requirements to the code that
-implements it and the test that verifies it. Test names are in `backend/tests/`. "Manual"
-means a browser check, listed at the end.
+This table maps each functional requirement to the code that implements it and the test
+that verifies it. Test names are in `backend/tests/`. "Manual" means a browser check, listed
+at the end. The requirements match the
+[Final Requirements Specification](ReadSmart_Final_Requirements_Specification.docx): 31
+must-have requirements (sections 1 to 5, the same IDs as the initial requirements) and 6
+stretch requirements (FR-PR-4 to FR-PR-7, FR-UI-1, FR-UI-2).
 
-Status: all 34 functional requirements are implemented. That's the 31 initial ones plus
-FR-PR-4 to FR-PR-6, added with reader profiles. 88 automated tests pass, and the AI and
-speech features were also verified live with the OpenAI API.
+Status: all 37 functional requirements are implemented. 88 automated tests pass, and the AI
+and speech features were also verified live with the OpenAI API.
 
 ## 1. Reading material input
 
@@ -66,11 +68,22 @@ speech features were also verified live with the OpenAI API.
 | FR-PR-4 | Save each reader's readings and progress under their own local profile, kept separate from other readers | `users` table, `documents.user_id`, `deps.get_current_user`, `routers/users.py`, Who's reading? page | `test_readers_only_see_their_own_readings`, `test_add_and_list_readers`, `test_removing_a_reader_removes_only_their_work`, `test_first_reader_keeps_readings_saved_before_profiles_existed`, manual check 5 |
 | FR-PR-5 | Let the reader review every answer they gave and the feedback for it | `GET /sessions/{id}/history`, Review answers page | `test_history_shows_every_answer_and_its_feedback_in_order`, `test_history_grows_as_the_student_moves_on`, manual check 5 |
 | FR-PR-6 | Show a list of things to work on, drawn from the latest feedback on each section | `GET /work-on`, Things to work on page and home card | `test_work_on_lists_what_to_practice`, `test_a_better_answer_takes_the_section_off_the_list`, `test_reading_again_and_answering_well_also_clears_it`, manual check 5 |
+| FR-PR-7 | Delete a reading, or remove a reader, with every answer and piece of feedback saved for it | `DELETE /documents/{id}`, `DELETE /users/{id}`, `ON DELETE CASCADE` in `schema.sql` | `test_list_get_and_delete_documents`, `test_removing_a_reader_removes_only_their_work` |
 
-## Stretch goals (not built)
+## 6. User interface (stretch)
 
-FR-ST-1 (OCR for scanned PDFs), FR-ST-2 (teacher/parent dashboard), and FR-ST-3 (multi-session
-analytics) were left out on purpose. See [known-limitations.md](known-limitations.md).
+| ID | Requirement | Implemented in | Verified by |
+| --- | --- | --- | --- |
+| FR-UI-1 | Switch to a dark color theme when the device or browser is set to dark mode | `prefers-color-scheme: dark` in `frontend/styles.css` | Browser test in dark mode (every page) |
+| FR-UI-2 | Work on a screen 390 pixels wide without sideways scrolling | Responsive rules in `frontend/styles.css` | Browser test at 390 × 844 that measures the page width of every page |
+
+FR-PR-4 to FR-PR-7, FR-UI-1, and FR-UI-2 are the stretch requirements.
+
+## Future work (not requirements)
+
+OCR for scanned PDFs, a teacher or parent dashboard, public hosting, and other languages.
+They were stretch goals in the initial requirements and were moved to future work in the
+final specification. See [known-limitations.md](known-limitations.md).
 
 ## Manual checks
 
