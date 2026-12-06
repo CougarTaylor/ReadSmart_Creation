@@ -25,6 +25,19 @@ _ENDS_SENTENCE = re.compile(r"[.!?…][\"'”’)\]]*$")
 _BOUNDARY = re.compile(r"[.!?…]+[\"'”’)\]]*(\s+)(?=[\"'“‘(\[]?[A-Z0-9])")
 
 
+GRADES = (4, 5, 6, 7, 8)
+DEFAULT_GRADE = 6
+# Section length at each grade, compared with grade 6. Grade 6 uses the
+# READSMART_SECTION_WORDS setting (150 words by default), so the defaults are
+# about 100, 125, 150, 175, and 200 words for grades 4 to 8.
+_GRADE_SCALE = {4: 2 / 3, 5: 5 / 6, 6: 1.0, 7: 7 / 6, 8: 4 / 3}
+
+
+def target_words_for_grade(grade: int, grade6_words: int = 150) -> int:
+    """How many words a section aims for at this grade. Older students get longer sections."""
+    return round(grade6_words * _GRADE_SCALE[grade])
+
+
 @dataclass
 class Section:
     number: int

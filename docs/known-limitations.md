@@ -48,6 +48,11 @@ demonstration, as the proposal asks.
   name and see their answers. Profiles keep readers' work organized, not secret. A PIN
   wouldn't add real protection either, since the database is an ordinary file on the
   computer. This is fine for a family computer, but not for a shared classroom server.
+- **A grade change doesn't re-split readings that already have answers.** Those readings keep
+  the section size they were started with, so saved answers still match their text. To read
+  one at the new size, finish it and press Read again, or add it again.
+- **The grade only changes section length.** The AI writes feedback for grades 4–8 in
+  general; it doesn't yet adjust its wording to the reader's exact grade.
 - **Profiles stay on one computer.** They live in `backend/data/readsmart.db`, so a student
   can't continue on another computer. Copying that file moves everything.
 - **Local only.** ReadSmart runs on the developer's computer. Public deployment would need

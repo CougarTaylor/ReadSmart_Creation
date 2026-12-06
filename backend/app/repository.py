@@ -3,23 +3,26 @@
 Every reading belongs to a reader profile (documents.user_id). Functions that
 look up readings or sessions take the reader's user_id and only return that
 reader's rows, so one reader never sees another reader's work.
+
+A reading is split into sections separately for each grade it is read at
+(sections.grade), and each reading session remembers its grade.
 """
 
 import json
 import sqlite3
 
 from app.services.evaluator import Correction, Feedback
-from app.services.sectioning import Section
+from app.services.sectioning import Section, split_into_sections
 
 # --- Reader profiles --------------------------------------------------------
 
 _USER_COLUMNS = """
-    u.id AS user_id, u.name, u.created_at,
+    u.id AS user_id, u.name, u.grade, u.created_at,
     (SELECT COUNT(*) FROM documents d WHERE d.user_id = u.id) AS reading_count
 """
 
 
-def create_user(conn: sqlite3.Connection, name: str) -> int:
+def create_user(conn: sqlite3.Connection, name: str, grade: int) -> int:
     """Add a reader. Raises sqlite3.IntegrityError if the name is already taken.
 
     The very first reader also takes over any readings saved before reader
@@ -27,7 +30,7 @@ def create_user(conn: sqlite3.Connection, name: str) -> int:
     """
     with conn:
         is_first = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
-        user_id = conn.execute("INSERT INTO users (name) VALUES (?)", (name,)).lastrowid
+        user_id = conn.execute("INSERT INTO users (name, grade) VALUES (?, ?)", (name, grade)).lastrowid
         if is_first:
             conn.execute("UPDATE documents SET user_id = ? WHERE user_id IS NULL", (user_id,))
     return user_id
@@ -41,6 +44,12 @@ def list_users(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute(f"SELECT {_USER_COLUMNS} FROM users u ORDER BY u.name").fetchall()
 
 
+def set_user_grade(conn: sqlite3.Connection, user_id: int, grade: int) -> bool:
+    with conn:
+        cursor = conn.execute("UPDATE users SET grade = ? WHERE id = ?", (grade, user_id))
+    return cursor.rowcount > 0
+
+
 def delete_user(conn: sqlite3.Connection, user_id: int) -> bool:
     """Delete a reader and, through ON DELETE CASCADE, all of their readings, answers, and feedback."""
     with conn:
@@ -50,9 +59,11 @@ def delete_user(conn: sqlite3.Connection, user_id: int) -> bool:
 
 # --- Documents --------------------------------------------------------------
 
+# section_count is for one grade, given as the :grade parameter.
 _DOCUMENT_COLUMNS = """
     d.id AS document_id, d.title, d.source_type, d.original_filename, d.word_count, d.created_at,
-    (SELECT COUNT(*) FROM sections s WHERE s.document_id = d.id) AS section_count
+    :grade AS grade,
+    (SELECT COUNT(*) FROM sections s WHERE s.document_id = d.id AND s.grade = :grade) AS section_count
 """
 
 
@@ -65,6 +76,7 @@ def create_document(
     original_filename: str | None,
     text: str,
     word_count: int,
+    grade: int,
     sections: list[Section],
 ) -> int:
     with conn:  # one transaction: the document and all its sections, or nothing
@@ -74,23 +86,45 @@ def create_document(
             (user_id, title, source_type, original_filename, text, word_count),
         )
         document_id = cursor.lastrowid
-        conn.executemany(
-            "INSERT INTO sections (document_id, section_number, section_text, word_count) VALUES (?, ?, ?, ?)",
-            [(document_id, s.number, s.text, s.word_count) for s in sections],
-        )
+        _insert_sections(conn, document_id, grade, sections)
     return document_id
 
 
-def get_document(conn: sqlite3.Connection, document_id: int, user_id: int) -> sqlite3.Row | None:
+def ensure_sections(conn: sqlite3.Connection, document_id: int, grade: int, target_words: int) -> None:
+    """Split a reading at this grade's section size, unless that was done already."""
+    done = conn.execute(
+        "SELECT 1 FROM sections WHERE document_id = ? AND grade = ? LIMIT 1", (document_id, grade)
+    ).fetchone()
+    if done:
+        return
+    text = conn.execute("SELECT extracted_text FROM documents WHERE id = ?", (document_id,)).fetchone()[0]
+    with conn:
+        _insert_sections(conn, document_id, grade, split_into_sections(text, target_words))
+
+
+def _insert_sections(conn: sqlite3.Connection, document_id: int, grade: int, sections: list[Section]) -> None:
+    conn.executemany(
+        "INSERT INTO sections (document_id, grade, section_number, section_text, word_count) VALUES (?, ?, ?, ?, ?)",
+        [(document_id, grade, s.number, s.text, s.word_count) for s in sections],
+    )
+
+
+def get_document(conn: sqlite3.Connection, document_id: int, user_id: int, grade: int) -> sqlite3.Row | None:
     return conn.execute(
-        f"SELECT {_DOCUMENT_COLUMNS} FROM documents d WHERE d.id = ? AND d.user_id = ?", (document_id, user_id)
+        f"SELECT {_DOCUMENT_COLUMNS} FROM documents d WHERE d.id = :document_id AND d.user_id = :user_id",
+        {"document_id": document_id, "user_id": user_id, "grade": grade},
     ).fetchone()
 
 
-def list_documents(conn: sqlite3.Connection, user_id: int) -> list[sqlite3.Row]:
+def list_documents(conn: sqlite3.Connection, user_id: int, grade: int) -> list[sqlite3.Row]:
     return conn.execute(
-        f"SELECT {_DOCUMENT_COLUMNS} FROM documents d WHERE d.user_id = ? ORDER BY d.id DESC", (user_id,)
+        f"SELECT {_DOCUMENT_COLUMNS} FROM documents d WHERE d.user_id = :user_id ORDER BY d.id DESC",
+        {"user_id": user_id, "grade": grade},
     ).fetchall()
+
+
+def document_ids(conn: sqlite3.Connection, user_id: int) -> list[int]:
+    return [row[0] for row in conn.execute("SELECT id FROM documents WHERE user_id = ?", (user_id,))]
 
 
 def delete_document(conn: sqlite3.Connection, document_id: int, user_id: int) -> bool:
@@ -99,28 +133,50 @@ def delete_document(conn: sqlite3.Connection, document_id: int, user_id: int) ->
     return cursor.rowcount > 0
 
 
-def list_sections(conn: sqlite3.Connection, document_id: int) -> list[sqlite3.Row]:
+def list_sections(conn: sqlite3.Connection, document_id: int, grade: int) -> list[sqlite3.Row]:
     return conn.execute(
         "SELECT id AS section_id, section_number, section_text, word_count "
-        "FROM sections WHERE document_id = ? ORDER BY section_number",
-        (document_id,),
+        "FROM sections WHERE document_id = ? AND grade = ? ORDER BY section_number",
+        (document_id, grade),
     ).fetchall()
 
 
 # --- Reading sessions -------------------------------------------------------
 
 _SESSION_COLUMNS = """
-    rs.id AS session_id, rs.document_id, d.title AS document_title, rs.status,
+    rs.id AS session_id, rs.document_id, d.title AS document_title, rs.grade, rs.status,
     rs.current_section_number, rs.started_at, rs.updated_at, rs.completed_at,
-    (SELECT COUNT(*) FROM sections s WHERE s.document_id = rs.document_id) AS total_sections,
+    (SELECT COUNT(*) FROM sections s WHERE s.document_id = rs.document_id AND s.grade = rs.grade) AS total_sections,
     (SELECT COUNT(*) FROM responses r WHERE r.session_id = rs.id) AS responses_submitted
 """
 
 
-def create_session(conn: sqlite3.Connection, document_id: int) -> int:
+def create_session(conn: sqlite3.Connection, document_id: int, grade: int) -> int:
     with conn:
-        cursor = conn.execute("INSERT INTO reading_sessions (document_id) VALUES (?)", (document_id,))
+        cursor = conn.execute("INSERT INTO reading_sessions (document_id, grade) VALUES (?, ?)", (document_id, grade))
     return cursor.lastrowid
+
+
+def unstarted_sessions(conn: sqlite3.Connection, user_id: int, grade: int) -> list[sqlite3.Row]:
+    """The reader's sessions at another grade that have no answers yet, so they can still change size."""
+    return conn.execute(
+        """
+        SELECT rs.id AS session_id, rs.document_id
+        FROM reading_sessions rs JOIN documents d ON d.id = rs.document_id
+        WHERE d.user_id = ? AND rs.status = 'in_progress' AND rs.grade != ?
+          AND NOT EXISTS (SELECT 1 FROM responses r WHERE r.session_id = rs.id)
+        """,
+        (user_id, grade),
+    ).fetchall()
+
+
+def set_session_grade(conn: sqlite3.Connection, session_id: int, grade: int) -> None:
+    with conn:
+        conn.execute(
+            "UPDATE reading_sessions SET grade = ?, current_section_number = 1, updated_at = CURRENT_TIMESTAMP "
+            "WHERE id = ?",
+            (grade, session_id),
+        )
 
 
 def get_session(conn: sqlite3.Connection, session_id: int, user_id: int) -> dict | None:
@@ -150,11 +206,11 @@ def _with_progress(row: sqlite3.Row) -> dict:
     return session
 
 
-def get_section(conn: sqlite3.Connection, document_id: int, section_number: int) -> sqlite3.Row | None:
+def get_section(conn: sqlite3.Connection, document_id: int, grade: int, section_number: int) -> sqlite3.Row | None:
     return conn.execute(
         "SELECT id AS section_id, section_number, section_text, word_count "
-        "FROM sections WHERE document_id = ? AND section_number = ?",
-        (document_id, section_number),
+        "FROM sections WHERE document_id = ? AND grade = ? AND section_number = ?",
+        (document_id, grade, section_number),
     ).fetchone()
 
 
@@ -247,20 +303,27 @@ def session_responses(conn: sqlite3.Connection, session_id: int) -> list[dict]:
 def latest_answer_per_section(conn: sqlite3.Connection, user_id: int) -> list[dict]:
     """The reader's newest answer to every section they have answered, newest first.
 
-    Reading a document again starts a new session, but the sections are the
-    same, so a better answer the second time replaces the older one here.
+    Reading a document again at the same grade uses the same sections, so a
+    better answer the second time replaces the older one here. After a grade
+    change the sections are different, so for each reading only answers at the
+    grade of its newest answer count: the list follows the latest pass through
+    the reading.
     """
     rows = conn.execute(
         f"""
         SELECT {_ATTEMPT_COLUMNS},
                s.section_number, d.id AS document_id, d.title AS document_title,
-               (SELECT COUNT(*) FROM sections s2 WHERE s2.document_id = d.id) AS total_sections
+               (SELECT COUNT(*) FROM sections s2 WHERE s2.document_id = d.id AND s2.grade = s.grade) AS total_sections
         FROM responses r
         JOIN feedback f ON f.response_id = r.id
         JOIN sections s ON s.id = r.section_id
         JOIN documents d ON d.id = s.document_id
         WHERE d.user_id = ?
           AND r.id = (SELECT MAX(r2.id) FROM responses r2 WHERE r2.section_id = r.section_id)
+          AND s.grade = (
+              SELECT s3.grade FROM responses r3 JOIN sections s3 ON s3.id = r3.section_id
+              WHERE s3.document_id = d.id ORDER BY r3.id DESC LIMIT 1
+          )
         ORDER BY r.id DESC
         """,
         (user_id,),

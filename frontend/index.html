@@ -38,6 +38,16 @@
         <form id="new-reader-form" novalidate>
           <label for="new-reader-name">Name or nickname</label>
           <input id="new-reader-name" type="text" maxlength="40" autocomplete="off" placeholder="For example: Maya">
+          <label for="new-reader-grade">Grade</label>
+          <select id="new-reader-grade">
+            <option value="">Choose a grade</option>
+            <option value="4">Grade 4</option>
+            <option value="5">Grade 5</option>
+            <option value="6">Grade 6</option>
+            <option value="7">Grade 7</option>
+            <option value="8">Grade 8</option>
+          </select>
+          <p class="hint">The grade sets how long each reading section is. It can be changed later.</p>
           <p class="error" role="alert" hidden></p>
           <button class="primary" type="submit">Add reader</button>
         </form>
@@ -49,6 +59,19 @@
       <h1 id="home-greeting" tabindex="-1">Read, explain, and learn</h1>
       <p class="lead">Read one short section at a time, explain it in your own words, and get friendly feedback about what you understood.</p>
       <p class="error" id="home-error" role="alert" hidden></p>
+
+      <div class="grade-picker">
+        <label for="grade-select">My grade</label>
+        <select id="grade-select">
+          <option value="4">Grade 4</option>
+          <option value="5">Grade 5</option>
+          <option value="6">Grade 6</option>
+          <option value="7">Grade 7</option>
+          <option value="8">Grade 8</option>
+        </select>
+        <span id="grade-hint" class="hint"></span>
+      </div>
+      <p id="grade-status" class="note" role="status" hidden></p>
 
       <div class="card">
         <h2>Your readings</h2>
@@ -103,6 +126,7 @@
         <span id="progress-label"></span>
         <div class="progress-track" aria-hidden="true"><div id="progress-fill" class="progress-fill"></div></div>
       </div>
+      <p id="grade-note" class="note" hidden></p>
 
       <article id="passage" class="card passage" aria-labelledby="progress-label"></article>
 

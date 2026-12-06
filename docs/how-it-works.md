@@ -34,9 +34,13 @@ if it's missing or unknown. Every query in `repository.py` that touches readings
 `documents.user_id`. That's why one reader can never see, answer, or delete another reader's
 work: asking for someone else's reading returns `404`, as if it didn't exist.
 
-Databases made before profiles existed are upgraded when the app starts (`upgrade()` in
-`db.py`), which adds the `user_id` column. The first reader created afterwards takes over the
-old readings (`repository.create_user`), so nothing is lost.
+Databases made by earlier versions are upgraded when the app starts (`upgrade()` in
+`db.py`). Before profiles existed, there was no `user_id` column: it is added, and the first
+reader created afterwards takes over the old readings (`repository.create_user`). Before
+grades existed, there were no `grade` columns: they are added, and everything already saved
+becomes grade 6, the section size it was made with. Adding a column to `sections` means
+copying the table, and foreign keys are switched off while that happens, so saved answers
+aren't deleted along with the old copy.
 
 ### 1. Adding a reading
 
@@ -59,8 +63,10 @@ shows the message.
 
 ### 2. Splitting into sections
 
-`services/sectioning.py` (`split_into_sections`) turns the text into sections of about
-150 words:
+`services/sectioning.py` (`split_into_sections`) turns the text into sections. How long
+they are depends on the reader's grade (`target_words_for_grade`): about 100 words at
+grade 4, 125 at grade 5, 150 at grade 6, 175 at grade 7, and 200 at grade 8. Older students
+read longer sections before explaining them. The steps:
 
 1. Find the paragraphs. Lines that were only wrapped are joined, and a paragraph cut by a
    page break is put back together.
@@ -74,6 +80,21 @@ shows the message.
 Sections only break between paragraphs or sentences, so a section never ends mid-sentence
 (requirement FR-SE-2). The document and its sections are saved in one database
 transaction (`repository.create_document`).
+
+**Grades.** The reader picks a grade on the home page, and can change it at any time
+(`PATCH /users/{id}` in `routers/users.py`). A reading is split separately for each grade it
+is read at, so the `sections` table has a `grade` column, and each reading session records
+the grade it uses. When the grade changes:
+
+- New readings, and **Read again**, split the text at the new grade
+  (`repository.ensure_sections` splits only once per grade and reuses the result).
+- Readings the student has started but not answered yet switch to the new grade.
+- Readings with answers keep their grade. Their saved answers point at specific sections,
+  so re-splitting them would mix up the answers and the text they were about. The reading
+  page shows a note explaining this.
+- **Things to work on** follows the newest pass through each reading. Once the student
+  answers a section at a new grade, items from the old section size are replaced by the new
+  pass's feedback.
 
 ### 3. Reading one section at a time
 
@@ -145,7 +166,7 @@ turn that into something useful for remembering what to practice:
 
 - **Testable by design.** `create_app()` takes the settings, the evaluator, and the
   transcriber as parameters. The tests pass in a temporary database and fake AI objects, so
-  88 tests run in about 4 seconds without spending money (`backend/tests/conftest.py`).
+  97 tests run in about 4 seconds without spending money (`backend/tests/conftest.py`).
 - **Provider code is isolated.** Only `evaluator.py` and `speech.py` know about OpenAI.
   Switching providers means writing one new class with the same `evaluate` method.
 - **Demo mode.** Without a key, `DemoEvaluator` gives keyword-based feedback that is clearly
@@ -178,7 +199,7 @@ is the default, and `OPENAI_MODEL` in `.env` can switch it.
 | To change... | Edit |
 | --- | --- |
 | How the AI gives feedback | `INSTRUCTIONS` in `backend/app/services/evaluator.py`, then rerun `scripts/run_ai_eval.py` |
-| Section length | `READSMART_SECTION_WORDS` in `backend/.env` |
+| Section length | `READSMART_SECTION_WORDS` in `backend/.env` (the grade 6 length), or `_GRADE_SCALE` in `backend/app/services/sectioning.py` (how grades compare) |
 | Text and layout of the page | `frontend/index.html` and `frontend/styles.css` |
 | Page behavior | `frontend/app.js` |
 | Database tables | `backend/app/schema.sql` (delete `backend/data/readsmart.db` to recreate it) |

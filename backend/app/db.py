@@ -34,11 +34,63 @@ def init_db(database_path: Path) -> None:
 def upgrade(conn: sqlite3.Connection) -> None:
     """Bring a database made by an older version of ReadSmart up to date.
 
-    Reader profiles added documents.user_id. Older databases get the column
-    here, with no owner for their existing readings. The first reader profile
-    created afterwards takes over those readings (see repository.create_user).
+    - Reader profiles added documents.user_id. Existing readings get no owner,
+      and the first reader profile created afterwards takes them over (see
+      repository.create_user).
+    - Grade levels added a grade to readers, sessions, and sections. Everything
+      that existed before was made at the grade 6 section size, so it gets grade 6.
     """
-    columns = {row["name"] for row in conn.execute("PRAGMA table_info(documents)")}
-    if "user_id" not in columns:
+    if "user_id" not in _columns(conn, "documents"):
         conn.execute("ALTER TABLE documents ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE CASCADE")
+    if "grade" not in _columns(conn, "users"):
+        conn.execute("ALTER TABLE users ADD COLUMN grade INTEGER NOT NULL DEFAULT 6 CHECK (grade BETWEEN 4 AND 8)")
+    if "grade" not in _columns(conn, "reading_sessions"):
+        conn.execute(
+            "ALTER TABLE reading_sessions ADD COLUMN grade INTEGER NOT NULL DEFAULT 6 CHECK (grade BETWEEN 4 AND 8)"
+        )
+    if "grade" not in _columns(conn, "sections"):
+        _add_grade_to_sections(conn)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_documents_user ON documents(user_id)")
+
+
+def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    return {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def _add_grade_to_sections(conn: sqlite3.Connection) -> None:
+    """Rebuild the sections table with a grade column.
+
+    SQLite can't change a table's UNIQUE rule in place, so the rows are copied
+    into a new table that replaces the old one. Foreign keys are switched off
+    while the old table is dropped; otherwise SQLite would also delete every
+    answer that points at a section (ON DELETE CASCADE).
+    """
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        conn.executescript(
+            """
+            BEGIN;
+            CREATE TABLE sections_with_grade (
+                id             INTEGER PRIMARY KEY,
+                document_id    INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                grade          INTEGER NOT NULL CHECK (grade BETWEEN 4 AND 8),
+                section_number INTEGER NOT NULL,
+                section_text   TEXT NOT NULL,
+                word_count     INTEGER NOT NULL,
+                UNIQUE (document_id, grade, section_number)
+            );
+            INSERT INTO sections_with_grade (id, document_id, grade, section_number, section_text, word_count)
+                SELECT id, document_id, 6, section_number, section_text, word_count FROM sections;
+            DROP TABLE sections;
+            ALTER TABLE sections_with_grade RENAME TO sections;
+            COMMIT;
+            """
+        )
+    except sqlite3.Error:
+        conn.rollback()
+        raise
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+    if conn.execute("PRAGMA foreign_key_check").fetchall():
+        raise RuntimeError("The database upgrade left answers pointing at missing sections.")

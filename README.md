@@ -13,6 +13,12 @@ one computer. ReadSmart saves each reader's progress, every answer, and every pi
 feedback on the computer. Students can review their answers for any reading, and the
 **Things to work on** page collects the ideas their feedback said to practice.
 
+Each reader also has a **grade** (4 to 8), which they can change at any time from the home
+page. The grade sets the section length: about 100 words at grade 4, 125 at grade 5, 150 at
+grade 6, 175 at grade 7, and 200 at grade 8. New readings, readings with no answers yet, and
+**Read again** use the current grade. Readings the student has already answered keep their
+sections, so saved answers still match the text they were about.
+
 ## Quick start
 
 You need **Python 3.10 or newer**. Run these commands from the `backend/` folder.
@@ -65,7 +71,7 @@ cd backend
 pytest
 ```
 
-All 88 tests use a temporary database and fake AI, so they are free and work offline.
+All 97 tests use a temporary database and fake AI, so they are free and work offline.
 
 To check the **real AI** on 10 representative student answers (strong, partial, wrong,
 off-topic, copied, "idk", a messy speech transcript, a prompt-injection attempt, and more):
@@ -110,14 +116,15 @@ try them.
 | Method and path | What it does |
 | --- | --- |
 | `GET /health` | Whether the server is running and AI and speech are ready |
-| `GET /users` | Reader profiles on this computer |
-| `POST /users` | Add a reader (JSON: `name`) |
+| `GET /users` | Reader profiles on this computer, with each one's grade |
+| `POST /users` | Add a reader (JSON: `name`, `grade`) |
+| `PATCH /users/{id}` | Change a reader's grade (JSON: `grade`, 4 to 8) |
 | `DELETE /users/{id}` | Remove a reader and everything saved for them |
 | `POST /documents` \* | Add pasted text (JSON: `text`, optional `title`) |
 | `POST /documents/upload` \* | Upload a `.pdf`, `.docx`, or `.txt` file (form field `file`, optional `title`) |
 | `GET /documents` \* | List readings |
 | `GET /documents/{id}` \* | One reading |
-| `GET /documents/{id}/sections` \* | The reading's sections |
+| `GET /documents/{id}/sections` \* | The reading's sections at the reader's grade (or `?grade=4` to `8`) |
 | `DELETE /documents/{id}` \* | Delete a reading and everything saved with it |
 | `POST /sessions` \* | Start reading a document (JSON: `document_id`) |
 | `GET /sessions` \* | The reader's sessions, most recent first |
@@ -140,7 +147,7 @@ All settings go in `backend/.env`. Only the key is required.
 | `OPENAI_MODEL` | `gpt-4.1-mini` | Model used for feedback |
 | `OPENAI_TRANSCRIBE_MODEL` | `gpt-4o-mini-transcribe` | Model used for speech-to-text |
 | `READSMART_AI_MODE` | `openai` if a key is set, else `demo` | Set to `demo` to use simulated feedback even with a key |
-| `READSMART_SECTION_WORDS` | `150` | Target words per reading section |
+| `READSMART_SECTION_WORDS` | `150` | Target words per section at grade 6. Other grades scale from it: grade 4 gets 2/3 as many words, grade 8 gets 4/3 |
 | `READSMART_MAX_UPLOAD_MB` | `10` | Largest file a user can upload |
 | `READSMART_DB_PATH` | `data/readsmart.db` | Database file, relative to `backend/` |
 

@@ -4,9 +4,11 @@
 
 -- A reader profile. Everything a reader adds or answers belongs to them.
 -- Only a display name is stored: no passwords, emails, or other personal data.
+-- grade (4 to 8) sets how long the reader's sections are.
 CREATE TABLE IF NOT EXISTS users (
     id         INTEGER PRIMARY KEY,
     name       TEXT NOT NULL UNIQUE COLLATE NOCASE,  -- "Maya" and "maya" count as the same name
+    grade      INTEGER NOT NULL DEFAULT 6 CHECK (grade BETWEEN 4 AND 8),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -24,19 +26,23 @@ CREATE TABLE IF NOT EXISTS documents (
 );
 
 -- Smaller pieces of a document that the student reads one at a time.
+-- A document is split separately for each grade it is read at, because
+-- higher grades get longer sections.
 CREATE TABLE IF NOT EXISTS sections (
     id             INTEGER PRIMARY KEY,
     document_id    INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    grade          INTEGER NOT NULL CHECK (grade BETWEEN 4 AND 8),
     section_number INTEGER NOT NULL,       -- 1, 2, 3 ... order within the document
     section_text   TEXT NOT NULL,
     word_count     INTEGER NOT NULL,
-    UNIQUE (document_id, section_number)
+    UNIQUE (document_id, grade, section_number)
 );
 
--- One student's attempt to work through a document.
+-- One student's attempt to work through a document, at one grade's section size.
 CREATE TABLE IF NOT EXISTS reading_sessions (
     id                     INTEGER PRIMARY KEY,
     document_id            INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    grade                  INTEGER NOT NULL DEFAULT 6 CHECK (grade BETWEEN 4 AND 8),
     current_section_number INTEGER NOT NULL DEFAULT 1,
     status                 TEXT NOT NULL DEFAULT 'in_progress'
                            CHECK (status IN ('in_progress', 'completed')),

@@ -31,7 +31,7 @@ def session_history(
             section_text=section["section_text"],
             attempts=[a for a in attempts if a["section_id"] == section["section_id"]],
         )
-        for section in repo.list_sections(db, session["document_id"])
+        for section in repo.list_sections(db, session["document_id"], session["grade"])
         if section["section_number"] <= reached
     ]
     return SessionHistoryOut(session=session, sections=sections)

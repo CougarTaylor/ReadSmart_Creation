@@ -8,7 +8,9 @@ import sqlite3
 from fastapi import APIRouter, Depends, HTTPException
 
 from app import repository as repo
-from app.deps import get_current_user, get_db
+from app.config import Settings
+from app.deps import get_current_user, get_db, get_settings
+from app.routers.documents import prepare_sections
 from app.routers.responses import suggested_next
 from app.schemas import CurrentSectionOut, LatestAttempt, SessionIn, SessionOut
 
@@ -17,12 +19,16 @@ router = APIRouter(prefix="/sessions", tags=["sessions"])
 
 @router.post("", status_code=201, response_model=SessionOut)
 def start_session(
-    body: SessionIn, db: sqlite3.Connection = Depends(get_db), user: sqlite3.Row = Depends(get_current_user)
+    body: SessionIn,
+    db: sqlite3.Connection = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    user: sqlite3.Row = Depends(get_current_user),
 ):
-    """Start reading a document from its first section (FR-SE-3)."""
-    if repo.get_document(db, body.document_id, user["user_id"]) is None:
+    """Start reading a document from its first section, using the reader's grade (FR-SE-3)."""
+    if repo.get_document(db, body.document_id, user["user_id"], user["grade"]) is None:
         raise HTTPException(404, "That reading wasn't found.")
-    session_id = repo.create_session(db, body.document_id)
+    prepare_sections(db, settings, body.document_id, user["grade"])
+    session_id = repo.create_session(db, body.document_id, user["grade"])
     return repo.get_session(db, session_id, user["user_id"])
 
 
@@ -38,7 +44,7 @@ def current_section(
 ):
     """The section the student should read now, plus their latest attempt at it (FR-SE-4, FR-SE-5)."""
     session = require_session(db, session_id, user)
-    section = repo.get_section(db, session["document_id"], session["current_section_number"])
+    section = repo.get_section(db, session["document_id"], session["grade"], session["current_section_number"])
     latest = repo.latest_response(db, session_id, section["section_id"])
     attempt = None
     if latest:
@@ -49,6 +55,7 @@ def current_section(
     return CurrentSectionOut(
         session_id=session_id,
         document_title=session["document_title"],
+        grade=session["grade"],
         status=session["status"],
         section_id=section["section_id"],
         section_number=section["section_number"],
@@ -64,7 +71,7 @@ def advance(session_id: int, db: sqlite3.Connection = Depends(get_db), user: sql
     session = require_session(db, session_id, user)
     if session["status"] == "completed":
         raise HTTPException(409, "You already finished this reading.")
-    section = repo.get_section(db, session["document_id"], session["current_section_number"])
+    section = repo.get_section(db, session["document_id"], session["grade"], session["current_section_number"])
     if repo.latest_response(db, session_id, section["section_id"]) is None:
         raise HTTPException(409, "Explain this section in your own words before moving on.")
     repo.advance_session(db, session_id, session["total_sections"])

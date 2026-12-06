@@ -2,7 +2,7 @@
 //
 // Pages (switched with the part of the URL after #):
 //   #/readers        pick or add a reader profile
-//   #/               home: saved readings, things to work on, add a reading
+//   #/               home: grade picker, saved readings, things to work on, add a reading
 //   #/session/12     read session 12 one section at a time
 //   #/review/12      every answer and its feedback for session 12 (#/review/12/3 jumps to section 3)
 //   #/work-on        ideas to practice from all of the reader's feedback
@@ -25,7 +25,7 @@ const views = {
 
 const state = {
   health: null,
-  reader: null, // { user_id, name }
+  reader: null, // { user_id, name, grade, sectionWords }
   addMode: "paste",
   sessionId: null,
   section: null,
@@ -181,7 +181,7 @@ async function loadReader() {
 }
 
 function setReader(reader) {
-  state.reader = { user_id: reader.user_id, name: reader.name };
+  state.reader = { user_id: reader.user_id, name: reader.name, grade: reader.grade, sectionWords: reader.section_words };
   remember(READER_KEY, String(reader.user_id));
   const chip = $("#reader-chip");
   $(".reader-chip-name", chip).textContent = reader.name;
@@ -214,7 +214,10 @@ function renderReaders(readers) {
     const choose = element("button", undefined, "reader-button");
     choose.type = "button";
     const name = element("span", undefined, "reader-text");
-    name.append(element("strong", reader.name), element("span", plural(reader.reading_count, "reading")));
+    name.append(
+      element("strong", reader.name),
+      element("span", `Grade ${reader.grade} · ${plural(reader.reading_count, "reading")}`),
+    );
     choose.append(avatar(reader.name, "avatar large"), name);
     if (state.reader && state.reader.user_id === reader.user_id) {
       choose.classList.add("current");
@@ -242,6 +245,7 @@ async function addReader(event) {
   event.preventDefault();
   const form = event.currentTarget;
   const input = $("#new-reader-name");
+  const gradeSelect = $("#new-reader-grade");
   const name = input.value.trim();
   showError(form, "");
   if (!name) {
@@ -249,8 +253,14 @@ async function addReader(event) {
     input.focus();
     return;
   }
+  if (!gradeSelect.value) {
+    showError(form, "Please choose a grade.");
+    gradeSelect.focus();
+    return;
+  }
+  const grade = Number(gradeSelect.value);
   try {
-    const reader = await withBusy($("button[type=submit]", form), "Adding...", () => postJson("/users", { name }));
+    const reader = await withBusy($("button[type=submit]", form), "Adding...", () => postJson("/users", { name, grade }));
     form.reset();
     chooseReader(reader);
   } catch (error) {
@@ -278,12 +288,48 @@ async function showHome() {
   show("home");
   $("#home-greeting").textContent = `Hi, ${state.reader.name}!`;
   showError(views.home, "");
+  $("#grade-select").value = String(state.reader.grade);
+  showGradeHint();
+  $("#grade-status").hidden = true;
   try {
     const [sessions, workOn] = await Promise.all([api("/sessions"), api("/work-on")]);
     renderReadings(sessions);
     renderWorkOnPreview(workOn);
   } catch (error) {
     showError(views.home, error.message);
+  }
+}
+
+function showGradeHint() {
+  $("#grade-hint").textContent = `Sections are about ${state.reader.sectionWords} words long.`;
+}
+
+async function changeGrade() {
+  const select = $("#grade-select");
+  const grade = Number(select.value);
+  const status = $("#grade-status");
+  select.disabled = true;
+  showError(views.home, "");
+  try {
+    const reader = await api(`/users/${state.reader.user_id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ grade }),
+    });
+    setReader(reader);
+    showGradeHint();
+    status.textContent =
+      `Saved: grade ${grade}. New readings, readings you haven't answered yet, and Read again ` +
+      `now use sections of about ${reader.section_words} words. Readings you've already answered keep their sections.`;
+    status.hidden = false;
+    const [sessions, workOn] = await Promise.all([api("/sessions"), api("/work-on")]);
+    renderReadings(sessions);
+    renderWorkOnPreview(workOn);
+  } catch (error) {
+    select.value = String(state.reader.grade);
+    showError(views.home, error.message);
+  } finally {
+    select.disabled = false;
   }
 }
 
@@ -303,9 +349,10 @@ function renderReadings(sessions) {
       element("strong", session.document_title),
       element(
         "span",
-        finished
-          ? session.total_sections === 1 ? "Finished" : `Finished all ${session.total_sections} sections`
-          : `Section ${session.current_section_number} of ${session.total_sections}`,
+        `Grade ${session.grade} · ` +
+          (finished
+            ? session.total_sections === 1 ? "Finished" : `Finished all ${session.total_sections} sections`
+            : `Section ${session.current_section_number} of ${session.total_sections}`),
       ),
     );
     item.append(info);
@@ -485,7 +532,12 @@ function renderSection(section) {
   state.section = section;
   show("reading");
   $("#document-title").textContent = section.document_title;
-  $("#progress-label").textContent = `Section ${section.section_number} of ${section.total_sections}`;
+  $("#progress-label").textContent = `Section ${section.section_number} of ${section.total_sections} · Grade ${section.grade}`;
+  const gradeNote = $("#grade-note");
+  gradeNote.hidden = section.grade === state.reader.grade;
+  gradeNote.textContent =
+    `You already answered part of this reading, so it keeps its grade ${section.grade} sections. ` +
+    `Your grade ${state.reader.grade} sections are used for new readings and when you read this one again.`;
   $("#progress-fill").style.width = `${((section.section_number - 1) / section.total_sections) * 100}%`;
   const reviewLink = $("#reading-review-link");
   reviewLink.href = `#/review/${section.session_id}`;
@@ -910,6 +962,7 @@ function init() {
     tab.addEventListener("click", () => setAddMode(tab.dataset.mode));
   }
   $("#new-reader-form").addEventListener("submit", addReader);
+  $("#grade-select").addEventListener("change", changeGrade);
   $("#new-reading-form").addEventListener("submit", addReading);
   $("#submit-button").addEventListener("click", submitResponse);
   $("#record-button").addEventListener("click", toggleRecording);

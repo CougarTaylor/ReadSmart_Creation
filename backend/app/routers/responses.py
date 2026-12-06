@@ -25,7 +25,7 @@ def submit_response(
         raise HTTPException(404, "That reading session wasn't found.")
     if session["status"] == "completed":
         raise HTTPException(409, "You already finished this reading.")
-    section = repo.get_section(db, session["document_id"], session["current_section_number"])
+    section = repo.get_section(db, session["document_id"], session["grade"], session["current_section_number"])
     if section["section_id"] != body.section_id:
         raise HTTPException(409, "That isn't the section you're on now. Refresh the page to keep going.")
 

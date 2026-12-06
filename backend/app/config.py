@@ -25,7 +25,7 @@ class Settings:
     openai_transcribe_model: str = "gpt-4o-mini-transcribe"
     database_path: Path = BACKEND_DIR / "data" / "readsmart.db"
     max_upload_mb: int = 10
-    section_target_words: int = 150
+    section_target_words: int = 150  # at grade 6; see sectioning.target_words_for_grade
 
     @property
     def max_upload_bytes(self) -> int:

@@ -4,7 +4,7 @@ FastAPI uses these Pydantic models to validate requests (bad input gets a
 422 error automatically) and to document every endpoint at /docs.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -23,8 +23,12 @@ class HealthOut(BaseModel):
 # --- Reader profiles ------------------------------------------------------
 
 
+Grade = Annotated[int, Field(ge=4, le=8, description="School grade, 4 to 8. Higher grades get longer sections.")]
+
+
 class UserIn(BaseModel):
     name: str = Field(description="The reader's name or nickname, as it should appear in the app.")
+    grade: Grade = 6
 
     @field_validator("name")
     @classmethod
@@ -37,9 +41,15 @@ class UserIn(BaseModel):
         return value
 
 
+class UserGradeIn(BaseModel):
+    grade: Grade
+
+
 class UserOut(BaseModel):
     user_id: int
     name: str
+    grade: int
+    section_words: int = Field(description="About how many words each section has at this reader's grade.")
     created_at: str
     reading_count: int
 
@@ -58,6 +68,7 @@ class DocumentOut(BaseModel):
     source_type: Literal["text", "pdf", "docx", "txt"]
     original_filename: str | None
     word_count: int
+    grade: int = Field(description="The reader's grade, which section_count is for.")
     section_count: int
     created_at: str
 
@@ -80,6 +91,7 @@ class SessionOut(BaseModel):
     session_id: int
     document_id: int
     document_title: str
+    grade: int = Field(description="The grade whose section size this session uses.")
     status: Literal["in_progress", "completed"]
     current_section_number: int
     total_sections: int
@@ -107,6 +119,7 @@ class LatestAttempt(Attempt):
 class CurrentSectionOut(BaseModel):
     session_id: int
     document_title: str
+    grade: int
     status: Literal["in_progress", "completed"]
     section_id: int
     section_number: int

@@ -5,9 +5,10 @@ that verifies it. Test names are in `backend/tests/`. "Manual" means a browser c
 at the end. The requirements match the
 [Final Requirements Specification](ReadSmart_Final_Requirements_Specification.docx): 31
 must-have requirements (sections 1 to 5, the same IDs as the initial requirements) and 6
-stretch requirements (FR-PR-4 to FR-PR-7, FR-UI-1, FR-UI-2).
+stretch requirements (FR-PR-4 to FR-PR-7, FR-UI-1, FR-UI-2). FR-SE-8 (grade-based section
+size) was added after the specification and is marked below.
 
-Status: all 37 functional requirements are implemented. 88 automated tests pass, and the AI
+Status: all 38 functional requirements are implemented. 97 automated tests pass, and the AI
 and speech features were also verified live with the OpenAI API.
 
 ## 1. Reading material input
@@ -33,6 +34,7 @@ and speech features were also verified live with the OpenAI API.
 | FR-SE-5 | Show the student's position ("Section 2 of 6") | `CurrentSectionOut.total_sections`, `app.js` progress bar | `test_current_section_shows_position_and_text`, manual check 1 |
 | FR-SE-6 | Move to the next section after receiving feedback | `sessions.advance` (refuses before feedback) | `test_cannot_move_on_before_explaining_the_section`, `test_reading_every_section_to_the_end` |
 | FR-SE-7 | Tell the student when they finish the last section | `repository.advance_session`, `app.js` `showDone` | `test_reading_every_section_to_the_end`, manual check 1 |
+| FR-SE-8 (added after the specification) | Let the reader choose a grade from 4 to 8 at any time, and size sections by grade: about 100 words at grade 4 up to about 200 at grade 8. New readings, unanswered readings, and Read again use the current grade; answered readings keep theirs | `sectioning.target_words_for_grade`, `PATCH /users/{id}`, `repository.ensure_sections`, `sections.grade`, `reading_sessions.grade`, home-page grade picker | `test_grades.py` (9 tests, including upgrading a database from before grades), manual check 6 |
 
 ## 3. Student responses
 
@@ -104,3 +106,7 @@ using an automated script. Repeat them by hand before the final demo.
    then open **Review answers** (both answers and their feedback show) and **Things to work
    on**. Switch to the second reader: their readings list is empty. Refresh the page: the
    chosen reader is remembered. Remove the second reader.
+6. **Grades:** add a reader at grade 4 and upload `samples/honeybees.pdf` (4 sections). Change
+   the grade to 8 on the home page: the unanswered reading becomes 2 sections. Answer section
+   1, change the grade to 5: the reading keeps grade 8, and the reading page explains why.
+   Finish it and press Read again: it uses grade 5 sections.
