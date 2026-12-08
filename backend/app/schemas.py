@@ -162,6 +162,28 @@ class WorkOnItem(BaseModel):
     ready_for_next: bool
 
 
+class StudyGuideSection(BaseModel):
+    """The study points from the newest answer to one section."""
+
+    section_number: int
+    session_id: int = Field(description="The reading session the answer was given in, for linking to its review.")
+    answered_at: str
+    understood: list[str] = Field(description='The "What you did well" points: ideas the student explained well.')
+    missed_details: list[str] = Field(description='The "Details you missed" points.')
+
+
+class StudyGuideOut(BaseModel):
+    """A study guide for one reading, put together from the feedback on the student's answers."""
+
+    document_id: int
+    document_title: str
+    reader_name: str
+    grade: int = Field(description="The grade whose sections the guide follows (the grade of the newest answer).")
+    total_sections: int
+    sections_answered: int
+    sections: list[StudyGuideSection] = Field(description="Every answered section in reading order.")
+
+
 # --- Responses and feedback -----------------------------------------------
 
 

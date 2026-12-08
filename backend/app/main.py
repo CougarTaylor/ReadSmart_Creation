@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import FRONTEND_DIR, Settings, load_settings
 from app.db import init_db
-from app.routers import documents, responses, review, sessions, speech, users
+from app.routers import documents, responses, review, sessions, speech, study_guide, users
 from app.schemas import HealthOut
 from app.services.evaluator import DemoEvaluator, Evaluator, OpenAIEvaluator
 from app.services.speech import OpenAITranscriber, Transcriber
@@ -75,6 +75,7 @@ def create_app(
     app.include_router(sessions.router)
     app.include_router(responses.router)
     app.include_router(review.router)
+    app.include_router(study_guide.router)
     app.include_router(speech.router)
 
     # The web interface: plain HTML, CSS, and JavaScript files in frontend/.

@@ -73,19 +73,38 @@
       </div>
       <p id="grade-status" class="note" role="status" hidden></p>
 
-      <div class="card">
-        <h2>Your readings</h2>
-        <ul id="reading-list" class="reading-list"></ul>
-        <p id="no-readings" class="hint" hidden>No readings yet. Add one below to get started.</p>
+      <!-- These two cards fold up. The button in each heading shows or hides the card's list. -->
+      <div class="card collapsible" data-card="readings">
+        <div class="card-heading">
+          <h2>
+            <button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="readings-body">
+              <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+              Your readings
+              <span id="reading-count" class="count" hidden></span>
+            </button>
+          </h2>
+        </div>
+        <div id="readings-body">
+          <ul id="reading-list" class="reading-list"></ul>
+          <p id="no-readings" class="hint" hidden>No readings yet. Add one below to get started.</p>
+        </div>
       </div>
 
-      <div class="card">
+      <div class="card collapsible" data-card="work-on">
         <div class="card-heading">
-          <h2>Things to work on</h2>
-          <a id="work-on-all" class="text-link" href="#/work-on" hidden>See all</a>
+          <h2>
+            <button type="button" class="collapse-toggle" aria-expanded="true" aria-controls="work-on-body">
+              <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+              Things to work on
+              <span id="work-on-count" class="count" hidden></span>
+            </button>
+          </h2>
         </div>
-        <ul id="work-on-preview" class="work-on-preview"></ul>
-        <p id="work-on-none" class="hint" hidden>Nothing yet. After you explain a section, ideas to practice will show up here.</p>
+        <div id="work-on-body">
+          <ul id="work-on-preview" class="work-on-preview"></ul>
+          <p id="work-on-none" class="hint" hidden>Nothing yet. After you explain a section, ideas to practice will show up here.</p>
+          <a id="work-on-all" class="text-link see-all" href="#/work-on" hidden>See all things to work on &rarr;</a>
+        </div>
       </div>
 
       <div class="card">
@@ -169,6 +188,7 @@
         <p class="error" role="alert" hidden></p>
         <div class="actions centered">
           <a id="done-review-link" class="button secondary" href="#/">Review my answers</a>
+          <a id="done-guide-link" class="button secondary" href="#/">Make a study guide</a>
           <button type="button" id="read-again-button" class="secondary">Read it again</button>
           <a class="button primary" href="#/">Back to my readings</a>
         </div>
@@ -177,7 +197,10 @@
 
     <!-- Every answer and its feedback for one reading -->
     <section id="review-view" hidden>
-      <a href="#/" class="back-link">&larr; All readings</a>
+      <div class="top-links">
+        <a href="#/" class="back-link">&larr; All readings</a>
+        <a id="review-guide-link" class="text-link" href="#/" hidden>Make a study guide</a>
+      </div>
       <h1 id="review-title" tabindex="-1"></h1>
       <p id="review-summary" class="lead"></p>
       <p class="error" role="alert" hidden></p>
@@ -195,6 +218,27 @@
       <p class="error" role="alert" hidden></p>
       <div id="work-on-list"></div>
       <p id="work-on-empty" class="hint" hidden>Nothing to work on right now. Nice job!</p>
+    </section>
+
+    <!-- Study guide: the "What you did well" and "Details you missed" points from one reading -->
+    <section id="guide-view" hidden>
+      <a href="#/" class="back-link no-print">&larr; All readings</a>
+      <h1 id="guide-title" tabindex="-1">Study guide</h1>
+      <p id="guide-byline" class="print-only"></p>
+      <p id="guide-summary" class="lead"></p>
+      <p class="error" role="alert" hidden></p>
+      <div id="guide-actions" class="actions guide-actions no-print" hidden>
+        <button type="button" id="guide-download" class="primary">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+          <span>Download as a Word document</span>
+        </button>
+        <button type="button" id="guide-print" class="secondary">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5M7 17H6a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-1M7 14h10v6H7z"/></svg>
+          <span>Print</span>
+        </button>
+      </div>
+      <div id="guide-sections"></div>
+      <p id="guide-disclaimer" class="disclaimer" hidden>This feedback comes from AI, which can make mistakes. If something seems wrong, check the reading or ask a teacher.</p>
     </section>
 
     <p id="loading" class="loading" hidden>Loading...</p>

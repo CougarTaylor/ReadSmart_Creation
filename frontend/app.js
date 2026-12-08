@@ -6,11 +6,13 @@
 //   #/session/12     read session 12 one section at a time
 //   #/review/12      every answer and its feedback for session 12 (#/review/12/3 jumps to section 3)
 //   #/work-on        ideas to practice from all of the reader's feedback
+//   #/study-guide/5  study guide for reading 5: what the reader did well and the details they missed
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const MAX_RECORDING_SECONDS = 180;
 const READER_HEADER = "X-ReadSmart-User";
 const READER_KEY = "readsmart.readerId"; // remembered in this browser so the reader stays picked
+const COLLAPSED_KEY = "readsmart.collapsed"; // plus the reader's id: which home cards they folded up
 
 const $ = (selector, root = document) => root.querySelector(selector);
 
@@ -21,6 +23,7 @@ const views = {
   done: $("#done-view"),
   review: $("#review-view"),
   workOn: $("#work-on-view"),
+  guide: $("#guide-view"),
 };
 
 const state = {
@@ -29,6 +32,7 @@ const state = {
   addMode: "paste",
   sessionId: null,
   section: null,
+  guide: null, // the study guide on screen
   inputType: "typed",
   recorder: null,
   discardRecording: false,
@@ -37,7 +41,8 @@ const state = {
 
 // --- Talking to the backend --------------------------------------------------
 
-async function api(path, options = {}) {
+async function send(path, options = {}) {
+  // Makes a request as the current reader. Returns the response, or throws an error with a friendly message.
   const headers = { ...(options.headers || {}) };
   if (state.reader) headers[READER_HEADER] = String(state.reader.user_id);
   let response;
@@ -46,15 +51,22 @@ async function api(path, options = {}) {
   } catch {
     throw new Error("ReadSmart can't reach its server. Check that it is still running, then try again.");
   }
-  if (response.status === 204) return null;
-  const body = await response.json().catch(() => null);
   if (response.status === 401 && state.reader) {
     // The reader profile no longer exists (for example, it was removed in another tab).
     forgetReader();
     location.hash = "#/readers";
   }
-  if (!response.ok) throw new Error(errorMessage(body, response.status));
-  return body;
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(errorMessage(body, response.status));
+  }
+  return response;
+}
+
+async function api(path, options = {}) {
+  const response = await send(path, options);
+  if (response.status === 204) return null;
+  return response.json().catch(() => null);
 }
 
 function postJson(path, data) {
@@ -275,6 +287,7 @@ async function removeReader(reader) {
   if (!ok) return;
   try {
     await api(`/users/${reader.user_id}`, { method: "DELETE" });
+    remember(`${COLLAPSED_KEY}.${reader.user_id}`, null);
     if (state.reader && state.reader.user_id === reader.user_id) forgetReader();
     renderReaders(await api("/users"));
   } catch (error) {
@@ -285,6 +298,7 @@ async function removeReader(reader) {
 // --- Home ----------------------------------------------------------------------------
 
 async function showHome() {
+  restoreCollapsed(); // before the page shows, so folded cards don't animate shut
   show("home");
   $("#home-greeting").textContent = `Hi, ${state.reader.name}!`;
   showError(views.home, "");
@@ -336,6 +350,8 @@ async function changeGrade() {
 function renderReadings(sessions) {
   const list = $("#reading-list");
   list.replaceChildren();
+  // A reading with an answer in any of its sessions can have a study guide.
+  const answered = new Set(sessions.filter((s) => s.responses_submitted > 0).map((s) => s.document_id));
   // One row per reading: its most recently used session (the list comes newest first).
   const seen = new Set();
   for (const session of sessions) {
@@ -360,6 +376,9 @@ function renderReadings(sessions) {
     if (session.responses_submitted > 0) {
       item.append(link("Review answers", `#/review/${session.session_id}`, "text-link"));
     }
+    if (answered.has(session.document_id)) {
+      item.append(link("Study guide", `#/study-guide/${session.document_id}`, "text-link"));
+    }
 
     let open;
     if (finished) {
@@ -379,6 +398,13 @@ function renderReadings(sessions) {
     list.append(item);
   }
   $("#no-readings").hidden = sessions.length > 0;
+  showCount($("#reading-count"), seen.size);
+}
+
+function showCount(badge, count) {
+  // The number next to a card's title, so a folded-up card still says how much is inside.
+  badge.textContent = String(count);
+  badge.hidden = count === 0;
 }
 
 function renderWorkOnPreview(items) {
@@ -394,9 +420,41 @@ function renderWorkOnPreview(items) {
     list.append(li);
   }
   $("#work-on-none").hidden = items.length > 0;
-  const all = $("#work-on-all");
-  all.hidden = items.length === 0;
-  all.textContent = items.length > 3 ? `See all ${items.length}` : "See all";
+  $("#work-on-all").hidden = items.length === 0;
+  showCount($("#work-on-count"), items.length);
+}
+
+// --- Folding up home page cards ---------------------------------------------------
+
+function savedCollapsed() {
+  try {
+    const saved = JSON.parse(recall(`${COLLAPSED_KEY}.${state.reader.user_id}`) || "[]");
+    return new Set(Array.isArray(saved) ? saved : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function setCollapsed(card, collapsed) {
+  const button = $(".collapse-toggle", card);
+  button.setAttribute("aria-expanded", String(!collapsed));
+  document.getElementById(button.getAttribute("aria-controls")).hidden = collapsed;
+  card.classList.toggle("collapsed", collapsed);
+}
+
+function toggleCard(card) {
+  const collapsed = !card.classList.contains("collapsed");
+  setCollapsed(card, collapsed);
+  // Remember the choice for this reader, so the card stays the way they left it.
+  const saved = savedCollapsed();
+  if (collapsed) saved.add(card.dataset.card);
+  else saved.delete(card.dataset.card);
+  remember(`${COLLAPSED_KEY}.${state.reader.user_id}`, saved.size ? JSON.stringify([...saved]) : null);
+}
+
+function restoreCollapsed() {
+  const saved = savedCollapsed();
+  for (const card of document.querySelectorAll(".collapsible")) setCollapsed(card, saved.has(card.dataset.card));
 }
 
 async function deleteReading(session) {
@@ -654,6 +712,7 @@ function showDone(progress) {
   const count = progress.total_sections === 1 ? "the whole reading" : `all ${progress.total_sections} sections`;
   $("#done-message").textContent = `You read and explained ${count} of "${progress.document_title}". Great reading!`;
   $("#done-review-link").href = `#/review/${progress.session_id}`;
+  $("#done-guide-link").href = `#/study-guide/${progress.document_id}`;
   showError(views.done, "");
   $("#read-again-button").onclick = (event) => startSession(progress.document_id, event.currentTarget, views.done);
 }
@@ -672,6 +731,7 @@ async function showReview(sessionId, sectionNumber) {
     $("#review-summary").textContent = "";
     $("#review-sections").replaceChildren();
     $("#review-continue").hidden = true;
+    $("#review-guide-link").hidden = true;
     showError(views.review, error.message);
     return;
   }
@@ -689,6 +749,9 @@ async function showReview(sessionId, sectionNumber) {
   const resume = $("#review-continue");
   resume.hidden = session.status === "completed";
   resume.href = `#/session/${session.session_id}`;
+  const guideLink = $("#review-guide-link");
+  guideLink.href = `#/study-guide/${session.document_id}`;
+  guideLink.hidden = answered === 0;
 
   const container = $("#review-sections");
   container.replaceChildren(...sections.map(renderReviewSection));
@@ -797,6 +860,115 @@ function renderWorkOnItem(item) {
   card.append(element("p", item.next_step, "work-on-next"));
   card.append(link("See your answer and feedback", `#/review/${item.session_id}/${item.section_number}`, "text-link"));
   return card;
+}
+
+// --- Study guide ------------------------------------------------------------------
+
+async function showStudyGuide(documentId) {
+  const navigation = state.navigation;
+  let guide;
+  try {
+    guide = await api(`/documents/${documentId}/study-guide`);
+  } catch (error) {
+    if (!state.reader) return;
+    state.guide = null;
+    show("guide");
+    $("#guide-title").textContent = "Study guide";
+    for (const id of ["#guide-byline", "#guide-summary"]) $(id).textContent = "";
+    $("#guide-actions").hidden = true;
+    $("#guide-disclaimer").hidden = true;
+    $("#guide-sections").replaceChildren();
+    showError(views.guide, error.message);
+    return;
+  }
+  if (navigation !== state.navigation) return;
+
+  state.guide = guide;
+  show("guide");
+  showError(views.guide, "");
+  $("#guide-title").textContent = `Study guide: ${guide.document_title}`;
+  const today = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+  $("#guide-byline").textContent = `${guide.reader_name} · Grade ${guide.grade} · ${today}`; // shown when printed
+  $("#guide-summary").textContent = guideSummary(guide);
+  const hasPoints = guide.sections.length > 0;
+  $("#guide-actions").hidden = !hasPoints;
+  $("#guide-disclaimer").hidden = !hasPoints;
+  $("#guide-sections").replaceChildren(...guide.sections.map(renderGuideSection));
+}
+
+function guideSummary(guide) {
+  if (!guide.sections.length) {
+    return "You haven't explained any part of this reading yet. After you explain a section, the ideas from your feedback will show up here.";
+  }
+  const intro = "Here are the ideas you explained well and the details you missed, from your newest answer to each section.";
+  if (guide.sections_answered >= guide.total_sections) {
+    return `${intro} Study the details you missed, then explain the section again to check yourself.`;
+  }
+  return `${intro} You've explained ${guide.sections_answered} of ${guide.total_sections} sections so far. Finish the reading to add the rest.`;
+}
+
+function renderGuideSection(section) {
+  const article = element("article", undefined, "card guide-section");
+  const heading = element("div", undefined, "card-heading");
+  heading.append(
+    element("h2", `Section ${section.section_number}`),
+    link("See your answer", `#/review/${section.session_id}/${section.section_number}`, "text-link no-print"),
+  );
+  const grid = element("div", undefined, "feedback-grid");
+  grid.append(
+    points("fb-praise", "What you did well", section.understood, "Nothing listed yet. Try explaining this section again."),
+    points("fb-missed", "Details you missed", section.missed_details, "You didn't miss anything important."),
+  );
+  article.append(heading, grid);
+  return article;
+
+  function points(className, title, items, emptyText) {
+    const box = element("section", undefined, `fb ${className}`);
+    const ul = element("ul");
+    ul.append(...items.map((item) => element("li", item)));
+    if (!items.length) ul.append(element("li", emptyText, "empty"));
+    box.append(element("h3", title), ul);
+    return box;
+  }
+}
+
+async function downloadStudyGuide() {
+  const guide = state.guide;
+  if (!guide) return;
+  showError(views.guide, "");
+  try {
+    await withBusy($("#guide-download"), "Making your document...", async () => {
+      const response = await send(`/documents/${guide.document_id}/study-guide.docx`);
+      saveFile(await response.blob(), downloadName(response) || "Study guide.docx");
+    });
+  } catch (error) {
+    showError(views.guide, error.message);
+  }
+}
+
+function downloadName(response) {
+  // The server names the file, for example "Study guide - The Water Cycle.docx".
+  const header = response.headers.get("Content-Disposition") || "";
+  const encoded = header.match(/filename\*=UTF-8''([^;]+)/i);
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded[1]);
+    } catch {
+      // Fall back to the plain name below.
+    }
+  }
+  const plain = header.match(/filename="([^"]+)"/i);
+  return plain ? plain[1] : null;
+}
+
+function saveFile(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = link("", url);
+  a.download = filename;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 // --- Recording a spoken answer ---------------------------------------------------
@@ -928,6 +1100,8 @@ async function route() {
   match = hash.match(/^#\/review\/(\d+)(?:\/(\d+))?$/);
   if (match) return showReview(Number(match[1]), match[2] ? Number(match[2]) : null);
   if (hash === "#/work-on") return showWorkOn();
+  match = hash.match(/^#\/study-guide\/(\d+)$/);
+  if (match) return showStudyGuide(Number(match[1]));
   return showHome();
 }
 
@@ -968,6 +1142,11 @@ function init() {
   $("#record-button").addEventListener("click", toggleRecording);
   $("#try-again-button").addEventListener("click", tryAgain);
   $("#next-button").addEventListener("click", goToNextSection);
+  for (const button of document.querySelectorAll(".collapse-toggle")) {
+    button.addEventListener("click", () => toggleCard(button.closest(".collapsible")));
+  }
+  $("#guide-download").addEventListener("click", downloadStudyGuide);
+  $("#guide-print").addEventListener("click", () => window.print());
 
   const textarea = $("#response-text");
   textarea.addEventListener("input", () => {

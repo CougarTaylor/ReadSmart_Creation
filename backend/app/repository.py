@@ -300,7 +300,7 @@ def session_responses(conn: sqlite3.Connection, session_id: int) -> list[dict]:
     return [_attempt(row) for row in rows]
 
 
-def latest_answer_per_section(conn: sqlite3.Connection, user_id: int) -> list[dict]:
+def latest_answer_per_section(conn: sqlite3.Connection, user_id: int, document_id: int | None = None) -> list[dict]:
     """The reader's newest answer to every section they have answered, newest first.
 
     Reading a document again at the same grade uses the same sections, so a
@@ -308,17 +308,20 @@ def latest_answer_per_section(conn: sqlite3.Connection, user_id: int) -> list[di
     change the sections are different, so for each reading only answers at the
     grade of its newest answer count: the list follows the latest pass through
     the reading.
+
+    Pass document_id to get the answers for one reading only.
     """
     rows = conn.execute(
         f"""
         SELECT {_ATTEMPT_COLUMNS},
-               s.section_number, d.id AS document_id, d.title AS document_title,
+               s.section_number, s.grade, d.id AS document_id, d.title AS document_title,
                (SELECT COUNT(*) FROM sections s2 WHERE s2.document_id = d.id AND s2.grade = s.grade) AS total_sections
         FROM responses r
         JOIN feedback f ON f.response_id = r.id
         JOIN sections s ON s.id = r.section_id
         JOIN documents d ON d.id = s.document_id
-        WHERE d.user_id = ?
+        WHERE d.user_id = :user_id
+          AND (:document_id IS NULL OR d.id = :document_id)
           AND r.id = (SELECT MAX(r2.id) FROM responses r2 WHERE r2.section_id = r.section_id)
           AND s.grade = (
               SELECT s3.grade FROM responses r3 JOIN sections s3 ON s3.id = r3.section_id
@@ -326,7 +329,7 @@ def latest_answer_per_section(conn: sqlite3.Connection, user_id: int) -> list[di
           )
         ORDER BY r.id DESC
         """,
-        (user_id,),
+        {"user_id": user_id, "document_id": document_id},
     ).fetchall()
     return [_attempt(row) for row in rows]
 

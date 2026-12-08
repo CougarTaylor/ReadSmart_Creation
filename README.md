@@ -11,7 +11,11 @@ details they missed, and a next step. It never shows a grade or score.
 Each student picks their name on a **Who's reading?** screen, so several students can share
 one computer. ReadSmart saves each reader's progress, every answer, and every piece of
 feedback on the computer. Students can review their answers for any reading, and the
-**Things to work on** page collects the ideas their feedback said to practice.
+**Things to work on** page collects the ideas their feedback said to practice. A
+**Study guide** for any reading puts together the "What you did well" and "Details you
+missed" points from the student's newest answer to each section, ready to print or to
+download as a Word document. The **Your readings** and **Things to work on** cards on the
+home page fold up, and ReadSmart remembers each reader's choice.
 
 Each reader also has a **grade** (4 to 8), which they can change at any time from the home
 page. The grade sets the section length: about 100 words at grade 4, 125 at grade 5, 150 at
@@ -71,7 +75,7 @@ cd backend
 pytest
 ```
 
-All 97 tests use a temporary database and fake AI, so they are free and work offline.
+All 106 tests use a temporary database and fake AI, so they are free and work offline.
 
 To check the **real AI** on 10 representative student answers (strong, partial, wrong,
 off-topic, copied, "idk", a messy speech transcript, a prompt-injection attempt, and more):
@@ -93,12 +97,13 @@ backend/
     db.py, schema.sql    SQLite database file and tables
     repository.py        Every SQL query in one place
     schemas.py           JSON shapes for requests and responses
-    routers/             API endpoints: users, documents, sessions, responses, review, speech
+    routers/             API endpoints: users, documents, sessions, responses, review, study_guide, speech
     services/
       extraction.py      Text from pasted text, PDF, Word, and .txt files
       sectioning.py      Splits text into ~150-word sections, never mid-sentence
       evaluator.py       AI feedback (OpenAI) and demo feedback
       speech.py          Speech-to-text (OpenAI)
+      study_guide.py     Builds the study guide's Word document
   tests/                 pytest tests
   scripts/               Sample-file generator and the live AI evaluation
 frontend/                The web interface: index.html, styles.css, app.js
@@ -134,6 +139,8 @@ try them.
 | `GET /sessions/{id}/history` \* | Every section reached, with all answers and their feedback |
 | `POST /responses` \* | Submit an explanation. AI evaluates it and both are saved |
 | `GET /work-on` \* | The newest feedback for each section that still has something to practice |
+| `GET /documents/{id}/study-guide` \* | A study guide for one reading: the "What you did well" and "Details you missed" points from the newest answer to each section |
+| `GET /documents/{id}/study-guide.docx` \* | The same study guide as a Word document to download |
 | `POST /evaluate` | Evaluate any section and response without saving (for testing prompts) |
 | `POST /speech/transcribe` | Turn a recording (form field `audio`) into text |
 

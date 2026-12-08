@@ -169,7 +169,10 @@ button.link:hover { color: var(--error-text); text-decoration: underline; }
 #record-button.recording { background: #d93636; border-color: #d93636; color: #fff; }
 #record-button.recording svg { animation: pulse 1s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.35; } }
-@media (prefers-reduced-motion: reduce) { #record-button.recording svg { animation: none; } .progress-fill { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  #record-button.recording svg { animation: none; }
+  .progress-fill, .collapse-toggle .chevron { transition: none; }
+}
 
 /* Feedback */
 .feedback { margin-bottom: 20px; }
@@ -240,6 +243,24 @@ button.link:hover { color: var(--error-text); text-decoration: underline; }
 .work-on-preview li:first-child { border-top: none; padding-top: 0; }
 .work-on-preview a { color: var(--text); font-weight: 600; }
 .work-on-preview span { color: var(--muted); font-size: 0.9rem; }
+.see-all { display: inline-block; margin-top: 12px; }
+
+/* Home page cards that fold up: the whole heading is the button */
+.collapsible .card-heading { align-items: center; margin-bottom: 0.75rem; }
+.collapsible.collapsed .card-heading { margin-bottom: 0; }
+.collapsible h2 { margin: 0; }
+.collapse-toggle {
+  min-height: 44px; padding: 4px 10px 4px 6px; margin: -4px 0 -4px -6px;
+  border: none; border-radius: 10px; background: none; color: var(--text);
+  font-size: inherit; font-weight: 700; justify-content: flex-start; gap: 8px; text-align: left;
+}
+.collapse-toggle:hover { background: var(--bg); color: var(--text); }
+.collapse-toggle .chevron { width: 22px; height: 22px; stroke-linejoin: round; color: var(--muted); transition: transform 0.2s ease; }
+.collapse-toggle[aria-expanded="false"] .chevron { transform: rotate(-90deg); }
+.count {
+  min-width: 28px; padding: 1px 9px; border-radius: 999px; text-align: center;
+  background: var(--bg); border: 1px solid var(--border); color: var(--muted); font-size: 0.8rem; font-weight: 700;
+}
 
 /* Review page */
 .review-section h2 { margin-bottom: 0.5rem; }
@@ -264,6 +285,12 @@ blockquote { margin: 0 0 12px; padding: 10px 14px; border-left: 4px solid var(--
 .fix-list .said { display: block; color: var(--muted); font-size: 0.85rem; }
 .work-on-next { color: var(--muted); margin: 12px 0 10px; }
 
+/* Study guide */
+.guide-actions { margin: 0 0 20px; }
+.guide-section .card-heading { margin-bottom: 0.75rem; }
+.guide-section h2 { margin: 0; }
+.print-only { display: none; }
+
 @media (max-width: 620px) {
   h1 { font-size: 1.45rem; }
   .reader-chip { font-size: 0.9rem; }
@@ -271,4 +298,19 @@ blockquote { margin: 0 0 12px; padding: 10px 14px; border-left: 4px solid var(--
   .passage { padding: 18px; font-size: 1.1rem; }
   .actions .primary:last-child { margin-left: 0; }
   .actions > button, .actions > .button { flex: 1 1 auto; }
+}
+
+/* Printing (the study guide's Print button): just the page content, in black on white */
+@media print {
+  :root {
+    --bg: #fff; --surface: #fff; --text: #000; --muted: #444; --border: #bbb;
+    --praise-bg: #fff; --fix-bg: #fff; --missed-bg: #fff; --next-bg: #fff;
+    color-scheme: light;
+  }
+  body { background: #fff; }
+  .site-header, .site-footer, .banner, .no-print { display: none !important; }
+  main.wrap { max-width: none; padding: 0; }
+  .card { box-shadow: none; break-inside: avoid; }
+  .print-only { display: block; color: var(--muted); margin: 0 0 8px; }
+  .feedback-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

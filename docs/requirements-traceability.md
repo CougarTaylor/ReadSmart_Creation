@@ -6,9 +6,10 @@ at the end. The requirements match the
 [Final Requirements Specification](ReadSmart_Final_Requirements_Specification.docx): 31
 must-have requirements (sections 1 to 5, the same IDs as the initial requirements) and 6
 stretch requirements (FR-PR-4 to FR-PR-7, FR-UI-1, FR-UI-2). FR-SE-8 (grade-based section
-size) was added after the specification and is marked below.
+size), FR-PR-8 (study guide), and FR-UI-3 (folding home page cards) were added after the
+specification and are marked below.
 
-Status: all 38 functional requirements are implemented. 97 automated tests pass, and the AI
+Status: all 40 functional requirements are implemented. 106 automated tests pass, and the AI
 and speech features were also verified live with the OpenAI API.
 
 ## 1. Reading material input
@@ -71,6 +72,7 @@ and speech features were also verified live with the OpenAI API.
 | FR-PR-5 | Let the reader review every answer they gave and the feedback for it | `GET /sessions/{id}/history`, Review answers page | `test_history_shows_every_answer_and_its_feedback_in_order`, `test_history_grows_as_the_student_moves_on`, manual check 5 |
 | FR-PR-6 | Show a list of things to work on, drawn from the latest feedback on each section | `GET /work-on`, Things to work on page and home card | `test_work_on_lists_what_to_practice`, `test_a_better_answer_takes_the_section_off_the_list`, `test_reading_again_and_answering_well_also_clears_it`, manual check 5 |
 | FR-PR-7 | Delete a reading, or remove a reader, with every answer and piece of feedback saved for it | `DELETE /documents/{id}`, `DELETE /users/{id}`, `ON DELETE CASCADE` in `schema.sql` | `test_list_get_and_delete_documents`, `test_removing_a_reader_removes_only_their_work` |
+| FR-PR-8 (added after the specification) | Make a study guide for a chosen reading that puts together the "What you did well" and "Details you missed" points from the newest answer to each section, and let the reader print it or download it as a Word document | `routers/study_guide.py`, `services/study_guide.py`, `repository.latest_answer_per_section`, Study guide page | `test_study_guide.py` (9 tests, including newest answers, reading again, another grade, other readers, and the Word file), manual check 7 |
 
 ## 6. User interface (stretch)
 
@@ -78,6 +80,7 @@ and speech features were also verified live with the OpenAI API.
 | --- | --- | --- | --- |
 | FR-UI-1 | Switch to a dark color theme when the device or browser is set to dark mode | `prefers-color-scheme: dark` in `frontend/styles.css` | Browser test in dark mode (every page) |
 | FR-UI-2 | Work on a screen 390 pixels wide without sideways scrolling | Responsive rules in `frontend/styles.css` | Browser test at 390 × 844 that measures the page width of every page |
+| FR-UI-3 (added after the specification) | Let the reader fold up and open the Your readings and Things to work on cards on the home page, and remember the choice for each reader | `.collapsible` cards in `index.html`, `toggleCard` and `restoreCollapsed` in `app.js` | Manual check 7 |
 
 FR-PR-4 to FR-PR-7, FR-UI-1, and FR-UI-2 are the stretch requirements.
 
@@ -110,3 +113,10 @@ using an automated script. Repeat them by hand before the final demo.
    the grade to 8 on the home page: the unanswered reading becomes 2 sections. Answer section
    1, change the grade to 5: the reading keeps grade 8, and the reading page explains why.
    Finish it and press Read again: it uses grade 5 sections.
+7. **Study guide and folding cards:** finish a reading and press **Make a study guide**. Each
+   section shows "What you did well" and "Details you missed" from the newest answer. Press
+   **Download as a Word document** and open the file, then press **Print** and check that the
+   preview has no menus or buttons. Open the study guide of a half-read reading: it says how
+   many sections are left. On the home page, fold up **Your readings** and **Things to work
+   on**, refresh the page (they stay folded), and switch to another reader (their cards are
+   open). Fold and open a card with the keyboard (Tab, then Enter).

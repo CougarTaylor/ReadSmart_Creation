@@ -146,10 +146,10 @@ If evaluation succeeds, the response and feedback are saved together
 section has been explained (FR-SE-6). After the last section, the session is marked
 `completed` and the page shows "You finished!" (FR-SE-7).
 
-### 7. Looking back: review and things to work on
+### 7. Looking back: review, things to work on, and study guides
 
-Every answer and its feedback was already being saved. Two endpoints in `routers/review.py`
-turn that into something useful for remembering what to practice:
+Every answer and its feedback was already being saved. Three endpoints turn that into
+something useful for remembering what to practice:
 
 - **`GET /sessions/{id}/history`** returns every section the student has reached, each with
   all of their answers (oldest first) and the feedback for each one. The **Review answers**
@@ -161,12 +161,24 @@ turn that into something useful for remembering what to practice:
   the newest answer counts, explaining a section again and getting everything takes it off
   the list. The **Things to work on** page groups the items by reading, and the home page
   shows the three newest.
+- **`GET /documents/{id}/study-guide`** (`routers/study_guide.py`) uses the same newest
+  answers, for one reading, and keeps two parts of each one's feedback: the ideas the
+  student explained well (`understood`, shown as "What you did well") and the details they
+  missed. The **Study guide** page (`showStudyGuide` in `app.js`) shows them section by
+  section. Its **Print** button uses print styles that hide the menus and buttons, and
+  **Download as a Word document** calls `GET /documents/{id}/study-guide.docx`, which
+  builds the file with `python-docx` (`services/study_guide.py`). The study guide is made
+  fresh each time, so it always matches the newest answers.
+
+On the home page, the **Your readings** and **Things to work on** cards fold up. The button
+in each card's heading shows or hides its list (`toggleCard` in `app.js`), and the choice
+is saved in the browser for each reader.
 
 ## Design decisions to mention in the presentation
 
 - **Testable by design.** `create_app()` takes the settings, the evaluator, and the
   transcriber as parameters. The tests pass in a temporary database and fake AI objects, so
-  97 tests run in about 4 seconds without spending money (`backend/tests/conftest.py`).
+  106 tests run in about 4 seconds without spending money (`backend/tests/conftest.py`).
 - **Provider code is isolated.** Only `evaluator.py` and `speech.py` know about OpenAI.
   Switching providers means writing one new class with the same `evaluate` method.
 - **Demo mode.** Without a key, `DemoEvaluator` gives keyword-based feedback that is clearly
@@ -202,4 +214,5 @@ is the default, and `OPENAI_MODEL` in `.env` can switch it.
 | Section length | `READSMART_SECTION_WORDS` in `backend/.env` (the grade 6 length), or `_GRADE_SCALE` in `backend/app/services/sectioning.py` (how grades compare) |
 | Text and layout of the page | `frontend/index.html` and `frontend/styles.css` |
 | Page behavior | `frontend/app.js` |
+| What the study guide's Word document looks like | `backend/app/services/study_guide.py` |
 | Database tables | `backend/app/schema.sql` (delete `backend/data/readsmart.db` to recreate it) |

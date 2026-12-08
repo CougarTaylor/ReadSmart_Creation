@@ -51,6 +51,12 @@ demonstration, as the proposal asks.
 - **A grade change doesn't re-split readings that already have answers.** Those readings keep
   the section size they were started with, so saved answers still match their text. To read
   one at the new size, finish it and press Read again, or add it again.
+- **The study guide uses only the newest answer to each section.** Earlier answers are still
+  on the Review answers page. It lists what the AI wrote, so it can repeat the AI's mistakes,
+  and it leaves out corrections ("Let's fix this"), which stay on the Review answers and
+  Things to work on pages.
+- **Folded home page cards are remembered by the browser,** not the database, so another
+  browser on the same computer starts with them open.
 - **The grade only changes section length.** The AI writes feedback for grades 4–8 in
   general; it doesn't yet adjust its wording to the reader's exact grade.
 - **Profiles stay on one computer.** They live in `backend/data/readsmart.db`, so a student
